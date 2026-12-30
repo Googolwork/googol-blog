@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { validateSnapshot, tick } from "./publish.mjs";
+import { validateSnapshot, exportSnapshot, tick } from "./publish.mjs";
 
 const valid = () => ({ schema_version: 1, id: "11111111-1111-4111-8111-111111111111", site: { title: "GOOGOL", author: "Max", url: "https://example.com/", timezone: "Asia/Shanghai" }, contents: [] });
 
@@ -14,6 +14,26 @@ test("rejects non-public or unsafe snapshots", () => {
   snapshot.contents[0].status = "published";
   snapshot.contents[0].slug = "../escape";
   assert.throws(() => validateSnapshot(snapshot), /Invalid content path/);
+});
+
+test("video metadata is validated and exported ahead of legacy media", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "googol-video-export-"));
+  const mediaRoot = path.join(root, "private");
+  const snapshot = valid();
+  snapshot.contents = [{ kind: "video", slug: "video", title: "Video", status: "published", visibility: "public", html: "", published_at: new Date().toISOString(), media: ["media/old.mp4"], metadata: { video_file: "../secret.mp4" } }];
+  try {
+    assert.throws(() => validateSnapshot(snapshot), /Invalid media path/);
+    snapshot.contents[0].metadata.video_file = "media/new.mp4";
+    await mkdir(path.join(mediaRoot, "media"), { recursive: true });
+    await writeFile(path.join(mediaRoot, "media/new.mp4"), "new video");
+    await writeFile(path.join(mediaRoot, "media/old.mp4"), "old video");
+    await exportSnapshot(snapshot, path.join(root, "frontend"), mediaRoot);
+    const items = JSON.parse(await readFile(path.join(root, "frontend/src/data/collections.json"), "utf8"));
+    assert.deepEqual(items[0].media, ["media/new.mp4", "media/old.mp4"]);
+    assert.equal(await readFile(path.join(root, "frontend/public/media/new.mp4"), "utf8"), "new video");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("failed build leaves the current release active", async () => {

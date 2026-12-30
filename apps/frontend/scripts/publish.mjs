@@ -34,7 +34,7 @@ export function validateSnapshot(snapshot) {
     unique.add(`${item.kind}/${item.slug}`);
     if (typeof item.title !== "string" || typeof item.html !== "string") throw new Error("Missing content fields");
     if (!Number.isFinite(Date.parse(item.published_at)) || Date.parse(item.published_at) > Date.now()) throw new Error("Invalid publication time");
-    for (const name of [...(item.media || []), ...(item.metadata?.library_media || [])]) {
+    for (const name of [...(item.media || []), ...(item.metadata?.library_media || []), ...(item.metadata?.video_file ? [item.metadata.video_file] : [])]) {
       if (!safeMedia.test(name)) throw new Error("Invalid media path");
     }
   }
@@ -52,7 +52,7 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
   await mkdir(path.join(destination, "src/data"), { recursive: true });
 
   for (const item of snapshot.contents) {
-    const itemMedia = [...new Set([...(item.media || []), ...(item.metadata?.library_media || [])])];
+    const itemMedia = [...new Set([...(item.metadata?.video_file ? [item.metadata.video_file] : []), ...(item.media || []), ...(item.metadata?.library_media || [])])];
     itemMedia.forEach(name => media.add(name));
     publicContents.push({
       id: item.id, kind: item.kind, slug: item.slug, title: item.title,

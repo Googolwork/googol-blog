@@ -19,6 +19,7 @@ class Content extends Model {
                 'media'=>'nullable|array',
                 'media.*'=>['string','regex:~^media/[a-zA-Z0-9_-]+\\.(jpg|jpeg|png|gif|webp|mp4|webm)$~D'],
                 'metadata.library_media'=>'nullable|array',
+                'metadata.video_file'=>['nullable','string','regex:~^media/[a-zA-Z0-9_-]+\.(mp4|webm)$~D'],
                 'metadata.library_media.*'=>['string','regex:~^media/[a-zA-Z0-9_-]+\\.(jpg|jpeg|png|gif|webp|mp4|webm)$~D'],
             ])->validate();
             $item->slug = $item->slug ?: (Str::slug($item->title) ?: 'entry-'.Str::lower(Str::random(10)));

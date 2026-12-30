@@ -2,7 +2,7 @@
 namespace App\Filament\Resources\Support;
 use App\Models\Content;
 use App\Services\MarkdownImporter;
-use Filament\Forms\Components\{DateTimePicker,FileUpload,Hidden,MarkdownEditor,Select,TagsInput,Textarea,TextInput,Toggle};
+use Filament\Forms\Components\{DateTimePicker,FileUpload,Hidden,MarkdownEditor,Select,TagsInput,Textarea,TextInput,Toggle,ViewField};
 use Illuminate\Support\Facades\Storage;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -41,7 +41,10 @@ abstract class ContentResourceBase extends Resource {
             TextInput::make('sort_order')->label('排序')->numeric()->default(0),
             Toggle::make('featured')->label('精选'),
             Select::make('metadata.library_media')->label('从媒体库选择')->multiple()->options(fn()=>\App\Models\MediaAsset::pluck('title','path')->toArray())->searchable()->columnSpanFull(),
-            FileUpload::make('media')->label(fn()=>static::contentKind()==='gallery'?'相册图片':'封面 / 媒体')->multiple()->reorderable()->disk('local')->directory('media')->visibility('private')->acceptedFileTypes(fn()=>static::contentKind()==='video'?['image/jpeg','image/png','image/webp','video/mp4','video/webm']:['image/jpeg','image/png','image/webp','image/gif'])->maxSize(fn()=>static::contentKind()==='video'?512000:12288)->columnSpanFull(),
+            FileUpload::make('media')->label(fn()=>static::contentKind()==='gallery'?'相册图片':'封面图片')->multiple()->reorderable()->disk('local')->directory('media')->visibility('private')->acceptedFileTypes(['image/jpeg','image/png','image/webp','image/gif'])->maxSize(12288)->columnSpanFull(),
+            ViewField::make('metadata.video_file')->label('本地视频（分片上传）')
+                ->view('filament.forms.chunked-video-upload')->visible(fn()=>static::contentKind()==='video')
+                ->rules(['nullable','string','regex:~^media/[a-zA-Z0-9_-]+\.(mp4|webm)$~D'])->columnSpanFull(),
         ]);
     }
     public static function table(Table $table): Table {

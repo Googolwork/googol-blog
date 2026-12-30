@@ -64,6 +64,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check native runner architecture
         run: test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+      - name: Install archive integration test dependency
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+      - name: Check maintenance tools
+        run: |
+          for file in ops/*.sh .github/tests/*.sh; do bash -n "$file"; done
       - name: Install and publish from scratch with SQLite and MariaDB
         shell: bash
         run: |

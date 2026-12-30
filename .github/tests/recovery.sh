@@ -17,6 +17,24 @@ reject() {
 }
 # These project names only exist on the disposable runner.
 trap 'COMPOSE_PROJECT_NAME=$target docker compose down' EXIT
+if [[ $LARGE_FIXTURE == 1 && $COMPOSE_FILE == compose.yaml ]]; then
+    age-keygen -o "$scratch/identity" 2>/dev/null
+    age-keygen -y "$scratch/identity" >"$scratch/recipient"
+    mkdir "$scratch/vault" "$scratch/check"
+    printf '%s\n' "$source_project" >"$scratch/vault/.googol-vault"
+    bash ops/vault.sh daily "$scratch/vault" "$scratch/recipient"
+    bash ops/vault.sh check "$scratch/vault"
+    age -d -i "$scratch/identity" "$scratch"/vault/daily-*.age | tar -xf - -C "$scratch/check"
+    ctl verify "$scratch/check"
+    for day in {10..17}; do
+        dest="$scratch/vault/daily-202001${day}T000000Z-abcdefgh.age"
+        cp "$(find "$scratch/vault" -name 'daily-*.age' -print -quit)" "$dest"
+        sha256sum <"$dest" | cut -d' ' -f1 >"$dest.sha256"
+    done
+    [[ $(bash ops/vault.sh plan "$scratch/vault" | wc -l) == 2 ]]
+    bash ops/vault.sh prune "$scratch/vault"
+    [[ $(find "$scratch/vault" -name '*.age' | wc -l) == 7 ]]
+fi
 exercise seed
 export EXPECTED_DIGEST
 EXPECTED_DIGEST=$(exercise digest)

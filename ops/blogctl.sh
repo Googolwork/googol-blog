@@ -67,8 +67,9 @@ freeze() {
     running admin && running builder || fail 'Both admin and builder must be running'
     admin test ! -e storage/framework/down || fail 'Already in maintenance'
     admin test ! -e storage/app/setup-token || fail 'Finish the setup wizard first'
-    admin php artisan down --retry=60
     maintenance=1
+    admin php artisan down --retry=60
+    admin php artisan blog:tick
     local n=0
     until idle; do
         ((n+=1))
@@ -119,12 +120,38 @@ backup() {
     else
         database mariadb-dump --single-transaction --quick --skip-lock-tables --hex-blob --no-tablespaces | gzip -1 >"$out/database.sql.gz"
     fi
-    once sh -ec 'cd storage; test -s app/app-key; test -d app/private/media; ! find app/private/media -type l | grep -q .'
+    once sh -ec 'cd storage; test -s app/app-key; test ! -L app/app-key; test -d app/private/media; test -z "$(find app/private/media ! -type f ! -type d -print -quit)"'
     once tar -czf - -C storage "${files[@]}" >"$out/storage.tgz"
     checksums "$out" >"$out/SHA256SUMS"
     verify "$out"
     date -u '+%FT%TZ' >"$out/COMPLETE"
     printf 'Verified %s backup: %s\n' "$engine" "$out"
+}
+check_target() {
+    # Parse the resolved Compose config *without* creating the target volumes or
+    # mounting them. No database passwords are written to disk or to the logs.
+    local image
+    image=$(dc config --images admin | grep -vE '(^|/)mariadb[:@]')
+    [[ -n $image && $image != *$'\n'* ]] || fail 'Cannot resolve the admin image'
+    dc config --format json | docker run -i --rm --pull never --network none --entrypoint php "$image" -r '
+        $config=json_decode(stream_get_contents(STDIN), true, 64, JSON_THROW_ON_ERROR);
+        $expected=["data","exchange","admin-public","releases"];
+        $env=$config["services"]["admin"]["environment"];
+        if($env["DB_CONNECTION"]!==$argv[2] || !empty($env["DB_URL"])) exit(1);
+        if ($argv[2]==="mariadb") {
+            $expected[]="database";
+            if ($env["DB_HOST"]!=="database" || $env["DB_DATABASE"]!=="blog") exit(1);
+        } elseif($env["DB_DATABASE"]!=="/var/www/html/storage/database.sqlite") exit(1);
+        foreach ($expected as $key) {
+            $v=$config["volumes"][$key]??[];
+            if (($v["name"]??null)!==$argv[1]."_".$key || !empty($v["external"]) ||
+                !empty($v["driver_opts"]) || ($v["driver"]??"local")!=="local") exit(1);
+        }
+        foreach ($config["services"] as $service) {
+            foreach ($service["volumes"]??[] as $v)
+                if ($v["type"]!=="volume" || !in_array($v["source"],$expected,true)) exit(1);
+        }
+    ' "$project" "$engine" || fail 'Use the supplied Compose layout, fresh volumes and matching images'
 }
 restore() {
     local dir=$1
@@ -135,7 +162,7 @@ restore() {
         fail 'Restore refuses existing projects or volumes'
     # Use only the stock named-volume layout; never write through external mounts.
     [[ -z $(docker volume ls -q --filter "name=^${project}_") ]] || fail 'Volume name already in use'
-    if dc config | grep -E '^ +external: true|^ +type: bind' >/dev/null; then fail 'Use the supplied Compose files without external volumes'; fi
+    check_target
     once sh -ec 'cd storage; test ! -e app/app-key; test ! -e database.sqlite; test ! -e app/private/media'
     once tar --no-same-owner --no-same-permissions -xzf - -C storage <"$dir/storage.tgz"
     if [[ $engine == mariadb ]]; then

@@ -3,6 +3,7 @@ import { getEntry, render } from "astro:content";
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Artwork from "@/components/Artwork.astro";
+import PublicEmail from "@/components/PublicEmail.astro";
 import { siteMedia } from "@/utils/collections";
 
 import Footer from "@/components/Footer.astro";
@@ -36,13 +37,7 @@ const aboutHtml = (settings as { about_html?: string }).about_html;
     <article class="app-prose">
       {aboutHtml !== undefined ? <div set:html={aboutHtml} /> : <Content />}
     </article>
-    {
-      siteMedia.contact_email && (
-        <a href={`mailto:${siteMedia.contact_email}`} class="about-contact">
-          {siteMedia.contact_email}
-        </a>
-      )
-    }
+    <PublicEmail class="about-contact" />
   </main>
 
   <Footer />

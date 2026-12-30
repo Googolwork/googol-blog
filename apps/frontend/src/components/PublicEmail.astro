@@ -1,0 +1,19 @@
+---
+import { siteMedia } from "@/utils/collections";
+
+type Props = { class?: string };
+const address = siteMedia.contact_email;
+// A one-shot CDN email decoder won't run again on Astro client navigations.
+// Exempt only this explicitly public address from Cloudflare's HTML rewrite.
+---
+{
+  address && (
+    <>
+      <Fragment set:html="<!--email_off-->" />
+      <a href={`mailto:${address}`} title={address} class={Astro.props.class}>
+        <slot>{address}</slot>
+      </a>
+      <Fragment set:html="<!--/email_off-->" />
+    </>
+  )
+}

@@ -1,6 +1,7 @@
 ---
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
+import PublicEmail from "@/components/PublicEmail.astro";
 import Footer from "@/components/Footer.astro";
 import { siteMedia } from "@/utils/collections";
 import config from "@/config";
@@ -23,12 +24,7 @@ import config from "@/config";
             siteMedia.contact_email && (
               <>
                 私下交流请写信给{" "}
-                <a
-                  class="text-accent"
-                  href={`mailto:${siteMedia.contact_email}`}
-                >
-                  {siteMedia.contact_email}
-                </a>
+                <PublicEmail class="text-accent" />
                 。
               </>
             )

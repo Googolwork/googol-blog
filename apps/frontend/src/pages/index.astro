@@ -10,6 +10,7 @@ import Artwork from "@/components/Artwork.astro";
 import Socials from "@/components/Socials.astro";
 import IconRss from "@/assets/icons/IconRss.svg";
 import Mail from "@/assets/icons/socials/mail.svg";
+import PublicEmail from "@/components/PublicEmail.astro";
 import { getSortedPosts } from "@/utils/getSortedPosts";
 import config from "@/config";
 import { bySection, siteMedia } from "@/utils/collections";
@@ -44,17 +45,7 @@ const illustration = siteMedia.hero_image || siteMedia.hero_image_dark;
         <p>{config.site.description}</p>
         <div class="home-links">
           <Socials />
-          {
-            siteMedia.contact_email && (
-              <a
-                href={`mailto:${siteMedia.contact_email}`}
-                title={siteMedia.contact_email}
-              >
-                <Mail aria-hidden="true" />
-                联系我
-              </a>
-            )
-          }
+          <PublicEmail><Mail aria-hidden="true" />联系我</PublicEmail>
           <a href="/rss.xml"><IconRss aria-hidden="true" />RSS</a>
         </div>
       </div>

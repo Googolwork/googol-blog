@@ -1,6 +1,7 @@
 ---
 import type { HTMLAttributes } from "astro/types";
 import config from "@/config";
+import PublicEmail from "./PublicEmail.astro";
 import { siteMedia } from "@/utils/collections";
 type Props = { noMarginTop?: boolean } & HTMLAttributes<"footer">;
 const { noMarginTop = false, class: className, ...attrs } = Astro.props;
@@ -21,13 +22,7 @@ const { noMarginTop = false, class: className, ...attrs } = Astro.props;
       <a href="/tags/">标签</a>
       {config.features.showArchives && <a href="/archives/">归档</a>}
       <a href="/rss.xml">RSS</a>
-      {
-        siteMedia.contact_email && (
-          <a href={`mailto:${siteMedia.contact_email}`}>
-            {siteMedia.contact_email}
-          </a>
-        )
-      }
+      <PublicEmail />
     </nav>
   </div>
 </footer>

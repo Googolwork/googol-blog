@@ -8,6 +8,16 @@
 **/public/pagefind/
 **/bootstrap/cache/*.php
 **/storage/**
+!apps/admin/storage/framework/
+!apps/admin/storage/framework/views/
+!apps/admin/storage/framework/views/.gitignore
+!apps/admin/storage/framework/cache/
+!apps/admin/storage/framework/cache/data/
+!apps/admin/storage/framework/cache/data/.gitignore
+!apps/admin/storage/framework/sessions/
+!apps/admin/storage/framework/sessions/.gitignore
+!apps/admin/storage/logs/
+!apps/admin/storage/logs/.gitignore
 **/database/*.sqlite*
 **/.phpunit.cache/
 **/.phpunit.result.cache

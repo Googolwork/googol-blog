@@ -1,82 +1,74 @@
 # GOOGOL Blog
 
-GOOGOL Blog is an installable personal publishing system built from AstroPaper, Laravel 12, and Filament 5. It is designed for a personal site that combines technical writing, projects, private notes, galleries, video, and an approved guestbook.
+**一套自托管的中文个人博客。** 用 Filament 写文章、管理作品和相册，让 AstroPaper 把公开内容生成为静态网站。
 
-## Features
+[在线体验](https://googol.work/) · [24 秒导览](https://googol.work/videos/studio-tour/) · [截图图册](docs/showcase.md) · [使用 GitHub 模板](https://github.com/Googolwork/googol-blog/generate) · [English](README.en.md)
 
-- Astro static frontend with responsive Chinese typography, RSS, sitemap, Pagefind search, tags, archives, and article pages.
-- Filament admin for articles, projects, diaries, galleries, videos, media, guestbook moderation, site settings, and publishing history.
-- SQLite by default; MariaDB is available as an overlay.
-- A first-run browser wizard creates the site and the first administrator. There is no default password.
-- Only public, published content is exported. Private diaries never enter the static build.
-- Publishing is atomic: a successful build creates a new release and switches `current`; a failed build leaves the previous release serving.
-- Galleries accept multiple images. Local MP4/WebM videos use authenticated 8 MiB chunks (up to 500 MiB), with pause and same-tab refresh recovery; Bilibili uses its official embedded player.
-- Docker Compose source builds. The demo is verified on Linux `amd64`; ARM64 validation and prebuilt multi-architecture images remain release tasks.
+[![CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml/badge.svg)](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) [MIT License](LICENSE) · AstroPaper · Laravel 12 · Filament 5 · Docker Compose
 
-## Quick start
+<a href="https://googol.work/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/night.webp">
+    <img src="docs/screenshots/home.webp" alt="GOOGOL Blog 首页：海边的工作台、精选技术文章、项目与生活记录" width="100%">
+  </picture>
+</a>
 
-Requirements: Docker Engine or Docker Desktop with Compose v2.
+## 先逛一逛
+
+| [技术文章](https://googol.work/posts/atomic-publishing/) | [互动项目](https://googol.work/projects/palette-paper/) |
+| :--- | :--- |
+| [![文章封面、阅读目录与正文](docs/screenshots/article.webp)](https://googol.work/posts/atomic-publishing/) | [![拾色纸从红伞街景中提取五个颜色](docs/screenshots/palette.webp)](https://googol.work/projects/palette-paper/) |
+| Markdown、代码块、目录、[归档](https://googol.work/archives/)和[中文搜索](https://googol.work/search/?q=上传)。 | 用一张图[提取色卡](https://googol.work/projects/palette-paper/)、[做黑白网点](https://googol.work/projects/pixel-darkroom/)，或[试排一段正文](https://googol.work/projects/type-specimen/)。 |
+| **[相册](https://googol.work/gallery/)** | **[影像](https://googol.work/videos/)** |
+| [![海岸线、雨夜、日光三组相册](docs/screenshots/gallery.webp)](https://googol.work/gallery/) | [![海边日落的短片播放器](docs/screenshots/video.webp)](https://googol.work/videos/tide-table/) |
+| 多图上传、逐张说明、原比例放大、键盘和触屏切换。 | 本地 MP4 / WebM 分片上传，也能嵌入 Bilibili 官方播放器。 |
+
+[公开日记](https://googol.work/diary/) · [留言板](https://googol.work/guestbook/) · [关于](https://googol.work/about/) · [RSS](https://googol.work/rss.xml) · [完整首页长图](docs/screenshots/full.webp)
+
+演示站内容与安装包分开。新站不会导入演示稿、站主邮箱或账号，也不依赖图片生成 API。
+
+## 本地安装
+
+只需 Git 和带 Compose v2 的 Docker，宿主机不用另装 PHP、Node 或数据库。也可以先[从模板创建自己的仓库](https://github.com/Googolwork/googol-blog/generate)，再把第一行替换成你的仓库地址。
 
 ```sh
+git clone https://github.com/Googolwork/googol-blog.git
+cd googol-blog
 cp .env.example .env
 docker compose up -d --build
 docker compose logs admin
 ```
 
-Open `http://localhost:8080/setup`. Copy the one-time installation token from the admin log into the wizard and create the first administrator. The first public build will appear after the wizard is submitted. The admin is at `/admin`.
+1. 首次构建需要下载依赖。等日志出现 `GOOGOL Blog installation token`，保管好这段一次性令牌。
+2. 打开 [安装向导](http://localhost:8080/setup)，输入令牌、站名、作者、网址、时区和管理员信息。密码至少 12 位，**没有预设账号或密码**。
+3. 登录 [管理后台](http://localhost:8080/admin)，在「发布中心」确认首次构建完成，再访问 [首页](http://localhost:8080/)。
 
-For a public deployment, set `APP_URL=https://your-domain.example`, `APP_PORT=8080`, and `SESSION_SECURE_COOKIE=true` in `.env`, then put a TLS reverse proxy in front of the bound port. Keep `APP_BIND=127.0.0.1` unless the host firewall is configured.
+默认绑定本机回环地址，数据库为 SQLite。首次在公网部署前，请先看[域名、HTTPS 和可选 MariaDB 配置](docs/operations.md)。
 
-## MariaDB
+## 打开后台
 
-SQLite is the default and requires no database service. To use MariaDB, generate two separate passwords, put them in `.env`, then start both files:
+[![Filament 工作台：公开内容、媒体库、待审核留言、最近构建和最近编辑](docs/screenshots/admin-dashboard.webp)](docs/showcase.md#管理后台)
 
-```sh
-docker compose -f compose.yaml -f compose.mariadb.yaml up -d --build
-```
+| 模块 | 可以做什么 |
+| :--- | :--- |
+| 站点设置 | 配置日夜插画、留言页配图、简介、公开邮箱、社交链接和关于页。公开联系方式与登录邮箱相互独立。 |
+| 文章与项目 | 上传 Markdown 或在线编辑；选择封面和精选文章。项目可填技术栈、状态、源码与演示链接，或启用内置工具。 |
+| 日记与留言 | 每篇日记可单独设为私密；访客留言先审核，通过后动态显示，无需重建整站。 |
+| 相册与视频 | 多图排序、说明和媒体复用。视频每片 8 MiB，支持暂停和同标签页刷新后续传。 |
+| 发布中心 | 查看构建状态和日志，重新发布或切回保留的静态版本。 |
 
-Required variables are `DB_PASSWORD` and `DB_ROOT_PASSWORD`. Do not commit `.env`.
+**内容保存后会发生什么？** Laravel 只导出已公开、已发布且已到发布时间的内容及其引用的媒体。Astro 构建页面、RSS、站点地图和 Pagefind 索引，检查通过后才切换当前目录。构建失败会继续提供上一个版本。
 
-## Data and recovery
+> 私密内容不会进入新的公开快照。将已公开的内容转为私密后，需要等新版本生效，并处理旧版本、外部缓存及其他公开引用。回滚静态站不会同时回滚数据库。
 
-The `data` volume contains the SQLite database, Laravel private media, logs, and the one-time installation token. The `releases` volume contains static releases; `current` points at the active release. Back up the volumes before upgrades:
+## 文档与参与
 
-```sh
-docker run --rm -v googol-blog_data:/data -v "$PWD/backups:/backup" alpine tar czf /backup/data.tgz -C /data .
-docker run --rm -v googol-blog_releases:/releases -v "$PWD/backups:/backup" alpine tar czf /backup/releases.tgz -C /releases .
-```
+- [32 张实拍截图](docs/showcase.md) · [写作和媒体指南](docs/publishing.md) · [示例 Markdown](examples/first-post.md)
+- [部署、升级与备份恢复](docs/operations.md) · [演示站验收范围](docs/deployment-googol-work.md)
+- [开发与贡献](CONTRIBUTING.md) · [问题反馈](https://github.com/Googolwork/googol-blog/issues) · [hello@googol.work](mailto:hello@googol.work)
 
-Restore into stopped volumes only. Do not expose the admin directly to the internet; route it through the same gateway so cookies and CSRF tokens stay same-origin.
+当前提供 Docker Compose 源码构建。演示站运行在 Linux amd64 + SQLite；ARM64、预构建多架构镜像和 MariaDB 运行环境的验证状态见[验收说明](docs/deployment-googol-work.md)。
 
-## Development checks
+## 许可与致谢
 
-```sh
-cd apps/frontend
-npm ci
-npm run build
-npm run test:publisher
-
-cd ../admin
-composer install
-php artisan test
-```
-
-The frontend builder reads publication requests from `BLOG_EXCHANGE` and writes a successful static release to `BLOG_RELEASES`. The admin writes the private media path through `BLOG_MEDIA` and never exposes it directly.
-
-Run maintenance commands as the application user so publication locks remain writable by the scheduler:
-
-```sh
-docker compose exec --user www-data admin php artisan blog:tick
-```
-
-The persistent application key is stored inside the private data volume. Do not delete it during upgrades, or sessions and encrypted application data will become unreadable.
-
-## Media uploads
-
-Upload gallery images together in the gallery editor (JPEG, PNG, GIF or WebP, up to 12 MiB per image). Video entries support a Bilibili URL or a local MP4/WebM file. Upload local video through the dedicated chunked uploader, then save the entry after it reaches completion. Cover images remain separate from the video.
-
-If an upload pauses or the network fails, choose Continue / Retry. After refreshing the same browser tab, select the identical file to resume acknowledged chunks. Upload-session metadata is scoped to the signed-in administrator and retained for up to 24 hours of inactivity. Temporary chunks are private and cleaned hourly. Videos still need a browser-supported codec; uploading does not transcode them. The application enforces a 500 MiB limit, but production acceptance currently covers a 120.6 MiB H.264 MP4, not the upper boundary.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+项目采用 [MIT](LICENSE)。前台基于 [Sat Naing 的 AstroPaper](https://github.com/satnaing/astro-paper)，保留[上游 MIT 许可](apps/frontend/LICENSE)。感谢 [Laravel](https://github.com/laravel/framework)、[Filament](https://github.com/filamentphp/filament)、[Pagefind](https://pagefind.app/) 和 [image-q](https://github.com/ibezkrovnyi/image-quantization)。

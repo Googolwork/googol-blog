@@ -1,59 +1,33 @@
-# googol.work Deployment
+# googol.work · 演示站验收记录
 
-## Runtime
+[演示站](https://googol.work/) · [Chrome 截图](showcase.md) · [部署和恢复](operations.md)
 
-- Public site: https://googol.work/
-- Administration: https://googol.work/admin
-- Deployment root: `/opt/googol-blog`
-- Compose project: `googol-blog-demo`
-- Internal listener: `127.0.0.1:8187`
-- Runtime: Docker Engine, PHP 8.3, Laravel 12, Filament 5, Node 24, Astro, SQLite.
-- Host Nginx terminates HTTPS and proxies only this domain to the container gateway.
-- `/setup` is disabled after installation. Administrators use the account created through the first-run wizard.
+本页说明已验证的范围，不含服务器账号、目录、端口或运行时配置。这里的数量是本轮验收快照，不是对后续内容数量的限制。
 
-## Preserved Data
+## 展示站
 
-The `googol-blog-demo_data`, `googol-blog-demo_exchange`, and `googol-blog-demo_releases` volumes contain the application database, private uploads, publishing requests, and static versions. Never run `docker compose down -v` during maintenance.
+| 入口 | 发布内容 | 核对方式 |
+| --- | --- | --- |
+| [文章](https://googol.work/posts/) | 10 篇，含 3 篇精选 | 分页、中文标签、归档、封面、文章灯箱与 RSS |
+| [项目](https://googol.work/projects/) | 4 个，含 3 个可操作工具 | 色卡数量、文件替换、CSS 文本、黑白网点算法、PNG 导出和排版重置 |
+| [日记](https://googol.work/diary/) | 6 篇 | 列表与详情、搜索可见性 |
+| [相册](https://googol.work/gallery/) | 3 组共 12 张 | 方形缩略图、按原比例放大、方向键、触摸事件、Esc 及焦点返回 |
+| [视频](https://googol.work/videos/) | 3 支无声片，时长 24 秒、21 秒和 21 秒 | Chrome 解码 1280 × 720 H.264，实际播放、跳转、HTTP 206 与字节区间 |
+| [留言](https://googol.work/guestbook/) | 真实审核队列 | 读取接口与输入计数。没有在公网发布测试留言 |
 
-The existing certificate files, ACME configuration, and `googol-cert-renew.timer` were preserved. The ACME challenge directory remains at `/srv/googol.work/acme`.
+- 当前部署使用 Docker Compose、Linux amd64、SQLite、PHP 8.3 与 Node 24。新提交由 GitHub Actions 检查前端、PHP 测试及两份 Compose 配置。
+- 60 个 sitemap 页面逐页验证内部链接、canonical、唯一页面标题、一级标题和公开联系邮箱；RSS 10 篇。Pagefind 收录 26 条内容与关于页，测试覆盖五类关键词。
+- Chrome 覆盖桌面、平板和手机尺寸；小屏使用视口模拟，不代表所有真机。检查明暗切换、站内连续导航、公开邮箱和移动菜单。邮箱链接核验不等同于邮件收发测试。
+- 管理端在独立测试库导入同一批公开稿件，验证登录、工作台、新建、编辑、媒体库和设置页。生产管理员和私密素材不会用于公开截图。
+- 旧的 3 条私密验收草稿和 4 份关联原文件保留在私有存储中，7 个对应的公开路径均返回 404。新部署的公开媒体为 34 份原文件，另有 28 份构建预览图。
 
-## Legacy Cleanup
+## 先前的专项验收
 
-The previous project was archived and hash-verified before removing these active directories:
+- 在 Filament 画廊里一起选取横、竖、方三张图片，保存后重新打开，文件和顺序仍在。
+- 大视频曾因单请求失败改为 8 MiB 分片。使用 126,441,954 字节（约 120.6 MiB）的无声 H.264 样本，实际验证暂停、阻止未完成保存、刷新后同标签续传、上传前后校验一致、前台播放与定位。
+- Bilibili 通过官方 iframe 实际播放验证，不下载第三方视频。旧的专项测试条目已恢复为私密草稿。当前公开短片均为本地托管。
+- 后台媒体请求覆盖授权、可满足与不可满足区间的响应。归档的旧测试媒体不作为公开示例链接。
 
-- `/www/wwwroot/googol.work`
-- `/var/lib/googol-astro`
-- `/opt/googol-astro`
+## 尚未覆盖
 
-The previous `googol-astro-publish.timer` and its service were disabled and removed. The archive is kept under `/var/backups/googol-blog-cutover/`, accessible only to root. `/opt/googol-blog/cutover-backup-path` records the exact archive directory.
-
-No other site's vhost was changed. The pre/post-cutover hashes and HTTP response codes for the other five sites are stored with the archive.
-
-## Verified
-
-- Container images built on the actual Linux amd64 host.
-- Three containers running; admin health check passed.
-- Public homepage, article, guestbook and login return HTTP 200.
-- Installation endpoint returns HTTP 404 and the one-time setup token is removed.
-- HTTPS session cookies use Secure and HttpOnly where applicable.
-- Chrome checks cover article reading, guestbook submission and mobile navigation.
-- A real test guestbook message entered pending review and was subsequently rejected, remaining invisible to visitors.
-- Static publication runs as `www-data`; lock permissions were repaired after command-line setup.
-- Other site configurations are unchanged and their origin homepage status remains HTTP 200.
-
-## Media Acceptance
-
-- Gallery: three PNG images were selected together through the real Filament uploader (1600x900, 900x1600 and 1200x1200). Saving and reopening retained all three. Frontend thumbnails were square with cover cropping; lightbox navigation, ArrowRight, Escape, focus return and a 390px mobile viewport passed.
-- Bilibili: `BV1vBUBzrERT` played through the official iframe on the public detail page. The underlying player decoded 640x360 video, reported an 84-second duration and advanced beyond 11 seconds while playing. Mobile layout had no horizontal overflow. No third-party video was downloaded.
-- Large local video: the original single-request upload failed before reaching the origin upload endpoint. The exact edge error was not captured; an HTTP 413 is not asserted. The replacement uploader sent 8 MiB chunks successfully through the same public domain.
-- A generated silent H.264 MP4 of exactly 126,441,954 bytes (120.6 MiB), 1280x720 and 12 seconds was uploaded through the browser. Pause, incomplete-save blocking, resume and same-tab refresh recovery were exercised. SHA-256 matched before and after upload: `4b26bc3aa4307c7c70e6e7dff946f305c18726a62836c4c58e6d2bd5e0b263de`.
-- The published local video decoded correctly, playback time advanced, clicking the native timeline sought to about 9 seconds, and the 390px mobile check had no horizontal overflow. A frontend range request returned HTTP 206 with `Content-Range: bytes 0-1023/126441954`.
-- Backend previews now use file responses with range support. Local tests verify 206 for valid ranges, 416 for unsatisfiable ranges and 403 for unauthenticated requests. The authenticated production preview decoded the saved video after reopening the editor.
-- All three test records were returned to private drafts. Their public detail pages return 404; the active release's media directory is empty; the test MP4 public URL returns 404 and its authenticated-only source returns 403 to an unauthenticated request. Private originals and drafts were retained for administrator inspection, not deleted.
-- Automated checks: 18 Laravel tests (74 assertions), 3 publisher tests and JavaScript syntax check passed.
-
-The stress-test MP4 has deliberately high bitrate and can buffer on a slow connection. This test does not certify audio playback (the fixture is silent), upload of the full 500 MiB limit, every video codec, or every browser. Use browser-compatible compressed video for normal publishing.
-
-## Remaining Release Validation
-
-ARM64 builds, prebuilt registry images and MariaDB runtime integration have not been certified by this deployment. Do not interpret the acceptance checks above as comprehensive testing of every module or every upload boundary.
+尚未验证 ARM64 实机、预构建多架构镜像、MariaDB 运行时、500 MiB 上限、所有视频编码或所有移动设备。无声测试片不能证明音轨兼容性。网络条件和第三方视频授权也会影响实际播放。

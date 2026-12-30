@@ -118,7 +118,7 @@ export async function activate(exchange, releases, snapshot, target) {
     await rename(next, current);
     // Marker loss only removes rollback eligibility; the current pointer wins.
     await atomicJson(path.join(releases, target, ".activated"), { time: Date.now() })
-      .catch(error => console.error("Activation history unavailable:", error.code));
+      .catch(error => process.stderr.write("Activation history unavailable: " + error.code + "\n"));
   });
 }
 

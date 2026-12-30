@@ -5,6 +5,17 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 Schedule::command('blog:tick')->everyTenSeconds()->withoutOverlapping();
 Schedule::call(function () {
+    $root = \Illuminate\Support\Facades\Storage::disk('local')->path('transfers');
+    foreach (glob($root.'/*') ?: [] as $file) {
+        if (is_link($file) || filemtime($file) >= now()->subHour()->timestamp) continue;
+        if (preg_match('~^[a-f0-9-]{36}\.zip$~D', basename($file)) && is_file($file)) {
+            \Illuminate\Support\Facades\File::delete($file);
+        } elseif (preg_match('~^work-[a-f0-9-]{36}$~D', basename($file)) && is_dir($file)) {
+            \Illuminate\Support\Facades\File::deleteDirectory($file);
+        }
+    }
+})->name('blog-expire-transfer-files')->everyThirtyMinutes()->withoutOverlapping();
+Schedule::call(function () {
     $root = \Illuminate\Support\Facades\Storage::disk('local')->path('upload-sessions');
     $cutoff = now()->subDay()->timestamp;
     foreach (glob($root.'/*.part') ?: [] as $part) {

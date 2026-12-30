@@ -138,7 +138,7 @@ async function refresh(exchange, releases) {
     return await reviewReleases(exchange, releases);
   } catch (error) {
     // An index error must not relabel an already switched version as a failed build.
-    console.error("Release inventory failed:", error.message);
+    process.stderr.write("Release inventory failed: " + error.message + "\n");
   }
 }
 

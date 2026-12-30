@@ -1,13 +1,66 @@
 ---
-type Props = { files: string[]; title: string };
-const { files, title } = Astro.props;
+import {
+  caption,
+  images,
+  preview,
+  type BlogContent,
+} from "@/utils/collections";
+import IconArrowLeft from "@/assets/icons/IconArrowLeft.svg";
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import IconX from "@/assets/icons/IconX.svg";
+type Props = { item: BlogContent };
+const { item } = Astro.props;
+const files = images(item);
 ---
-<div data-gallery class="photo-gallery">
-  {files.map((file, index) => <button type="button" data-photo={`/${file}`} aria-label={`${title}，第 ${index + 1} 张，放大查看`}><img src={`/${file}`} alt={`${title} ${index + 1}`} width="640" height="640" loading="lazy" /></button>)}
+
+<div
+  data-gallery
+  class:list={["photo-gallery", { "gallery-four": files.length === 4 }]}
+>
+  {
+    files.map((file, index) => (
+      <button
+        type="button"
+        data-photo={`/${file}`}
+        aria-label={`放大查看第 ${index + 1} 张：${caption(item, index) || item.title}`}
+      >
+        <img
+          src={preview(file)}
+          alt={caption(item, index) || `${item.title} ${index + 1}`}
+          width="560"
+          height="560"
+          loading={index < 2 ? "eager" : "lazy"}
+        />
+      </button>
+    ))
+  }
 </div>
-<dialog class="gallery-dialog" aria-label={title}>
-  <div class="gallery-toolbar"><span data-photo-count aria-live="polite"></span><button type="button" data-close aria-label="关闭" title="关闭">×</button></div>
-  <div class="gallery-stage"><button type="button" data-prev aria-label="上一张" title="上一张">←</button><img alt="" /><button type="button" data-next aria-label="下一张" title="下一张">→</button></div>
+<dialog class="gallery-dialog" aria-label={item.title}>
+  <div class="gallery-toolbar">
+    <span data-photo-count aria-live="polite"></span><button
+      type="button"
+      data-close
+      aria-label="关闭"
+      title="关闭"><IconX /></button>
+  </div>
+  <div class="gallery-stage">
+    <button
+      type="button"
+      data-prev
+      aria-label="上一张"
+      title="上一张"
+      disabled={files.length < 2}><IconArrowLeft /></button
+    >
+    <img alt="" />
+    <button
+      type="button"
+      data-next
+      aria-label="下一张"
+      title="下一张"
+      disabled={files.length < 2}><IconArrowRight /></button
+    >
+  </div>
+  <p data-caption aria-live="polite"></p>
 </dialog>
 <script>
   function initGallery() {
@@ -15,24 +68,63 @@ const { files, title } = Astro.props;
     const dialog = document.querySelector<HTMLDialogElement>(".gallery-dialog");
     if (!gallery || !dialog || gallery.dataset.ready) return;
     gallery.dataset.ready = "true";
-    const buttons = [...gallery.querySelectorAll<HTMLButtonElement>("[data-photo]")];
+    const buttons = [
+      ...gallery.querySelectorAll<HTMLButtonElement>("[data-photo]"),
+    ];
     const image = dialog.querySelector("img")!;
     const counter = dialog.querySelector("[data-photo-count]")!;
     let index = 0;
+    let trigger: HTMLButtonElement | undefined;
     const show = (next: number) => {
       index = (next + buttons.length) % buttons.length;
       image.src = buttons[index].dataset.photo!;
       image.alt = buttons[index].querySelector("img")?.alt || "";
+      dialog.querySelector("[data-caption]")!.textContent = image.alt;
       counter.textContent = `${index + 1} / ${buttons.length}`;
     };
-    buttons.forEach((button, i) => button.addEventListener("click", () => { show(i); dialog.showModal(); }));
-    dialog.querySelector("[data-close]")!.addEventListener("click", () => dialog.close());
-    dialog.querySelector("[data-prev]")!.addEventListener("click", () => show(index - 1));
-    dialog.querySelector("[data-next]")!.addEventListener("click", () => show(index + 1));
-    dialog.addEventListener("keydown", event => { if (event.key === "ArrowLeft") show(index - 1); if (event.key === "ArrowRight") show(index + 1); });
-    dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
-    dialog.addEventListener("close", () => buttons[index]?.focus());
-    document.addEventListener("astro:before-swap", () => dialog.close(), { once: true });
+    buttons.forEach((button, i) =>
+      button.addEventListener("click", () => {
+        trigger = button;
+        show(i);
+        dialog.showModal();
+      })
+    );
+    dialog
+      .querySelector("[data-close]")!
+      .addEventListener("click", () => dialog.close());
+    dialog
+      .querySelector("[data-prev]")!
+      .addEventListener("click", () => show(index - 1));
+    dialog
+      .querySelector("[data-next]")!
+      .addEventListener("click", () => show(index + 1));
+    dialog.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") show(index - 1);
+      if (event.key === "ArrowRight") show(index + 1);
+    });
+    dialog.addEventListener("click", event => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => trigger?.focus());
+    let start: Touch | undefined;
+    image.addEventListener(
+      "touchstart",
+      e => {
+        start = e.touches.length === 1 ? e.touches[0] : undefined;
+      },
+      { passive: true }
+    );
+    image.addEventListener("touchend", e => {
+      if (!start || e.touches.length) return;
+      const distance = e.changedTouches[0].clientX - start.clientX;
+      const vertical = e.changedTouches[0].clientY - start.clientY;
+      if (Math.abs(distance) > Math.max(55, Math.abs(vertical)))
+        show(index + (distance < 0 ? 1 : -1));
+      start = undefined;
+    });
+    document.addEventListener("astro:before-swap", () => dialog.close(), {
+      once: true,
+    });
   }
   document.addEventListener("astro:page-load", initGallery);
 </script>

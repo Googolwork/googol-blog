@@ -2,6 +2,10 @@ import { cp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile,
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import sharp from "sharp";
+
+// A long-lived builder must not retain handles or stale image data between releases.
+sharp.cache(false);
 
 const sourceRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const defaults = {
@@ -13,6 +17,8 @@ const defaults = {
 export const safeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safeSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const safeMedia = /^media\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|gif|webp|mp4|webm)$/;
+const isImage = name => typeof name === "string" && /^media\/[a-zA-Z0-9_-]+\.(jpe?g|png|gif|webp)$/.test(name);
+const artwork = site => [site.hero_image, site.hero_image_dark, site.guestbook_image].filter(Boolean);
 const kinds = ["article", "project", "diary", "gallery", "video"];
 
 async function atomicJson(file, value) {
@@ -26,6 +32,7 @@ export function validateSnapshot(snapshot) {
   const url = new URL(snapshot.site.url);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("Site URL must be an HTTP(S) origin");
   new Intl.DateTimeFormat("zh-CN", { timeZone: snapshot.site.timezone || "Asia/Shanghai" });
+  if (!artwork(snapshot.site).every(isImage)) throw new Error("Invalid site artwork");
   const unique = new Set();
   for (const item of snapshot.contents) {
     if (item.status !== "published" || item.visibility !== "public") throw new Error("Nonpublic content in publication");
@@ -43,12 +50,13 @@ export function validateSnapshot(snapshot) {
 export async function exportSnapshot(snapshot, destination = defaults.root, mediaDirectory = defaults.mediaRoot) {
   validateSnapshot(snapshot);
   const contentDir = path.join(destination, "src/content/published");
-  const media = new Set();
+  const media = new Set(artwork(snapshot.site));
   const publicContents = [];
   await rm(contentDir, { recursive: true, force: true });
   await mkdir(contentDir, { recursive: true });
   await rm(path.join(destination, "public/media"), { recursive: true, force: true });
   await mkdir(path.join(destination, "public/media"), { recursive: true });
+  await mkdir(path.join(destination, "public/media/previews"), { recursive: true });
   await mkdir(path.join(destination, "src/data"), { recursive: true });
 
   for (const item of snapshot.contents) {
@@ -61,10 +69,12 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
       media: itemMedia, metadata: item.metadata || {},
     });
     if (item.kind !== "article") continue;
+    const cover = itemMedia.find(isImage);
     const meta = {
       title: item.title, description: item.description || item.title,
       author: snapshot.site.author, pubDatetime: item.published_at,
-      modDatetime: item.updated_at || undefined,
+      cover, coverAlt: item.metadata?.image_captions?.split(/\r?\n/)[0] || undefined,
+      modDatetime: Date.parse(item.updated_at) > Date.parse(item.published_at) ? item.updated_at : undefined,
       featured: !!item.featured, draft: false, tags: item.tags || [],
       hideEditPost: true, timezone: snapshot.site.timezone || "Asia/Shanghai",
     };
@@ -79,6 +89,11 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
     const target = path.join(destination, "public", name);
     await mkdir(path.dirname(target), { recursive: true });
     await cp(source, target);
+    if (isImage(name) && !artwork(snapshot.site).includes(name)) {
+      await sharp(source, { limitInputPixels: 64000000 })
+        .rotate().resize({ width: 560, height: 560, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 82 }).toFile(path.join(destination, "public/media/previews", path.basename(name) + ".webp"));
+    }
   }
   await writeFile(path.join(destination, "src/data/site-settings.json"), JSON.stringify(snapshot.site, null, 2));
   await writeFile(path.join(destination, "src/data/collections.json"), JSON.stringify(publicContents, null, 2));
@@ -164,7 +179,7 @@ if (process.argv.includes("--once")) await tick();
 if (process.argv.includes("--watch")) {
   await recoverRequests();
   for (;;) {
-    try { await tick(); } catch (error) { console.error(error); }
+    try { await tick(); } catch (error) { process.stderr.write(String(error.stack || error) + "\n"); }
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
 }

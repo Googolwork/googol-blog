@@ -3,26 +3,164 @@ import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
 import Gallery from "@/components/Gallery.astro";
-import { contents, images, sections, video } from "@/utils/collections";
+import ProjectLab from "@/components/ProjectLab.astro";
+import IconArrowLeft from "@/assets/icons/IconArrowLeft.svg";
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import {
+  bySection,
+  caption,
+  contentUrl,
+  images,
+  sections,
+  video,
+  statusLabel,
+} from "@/utils/collections";
 import config from "@/config";
 
 export function getStaticPaths() {
-  return Object.entries(sections).flatMap(([section, info]) => contents.filter(item => item.kind === info.kind).map(item => ({params: {section, slug: item.slug}, props: {item, info}})));
+  return (Object.keys(sections) as (keyof typeof sections)[]).flatMap(
+    section => {
+      const entries = bySection(section);
+      return entries.map((item, index) => ({
+        params: { section, slug: item.slug },
+        props: {
+          item,
+          info: sections[section],
+          prev: entries[index - 1],
+          next: entries[index + 1],
+        },
+      }));
+    }
+  );
 }
-const { item, info } = Astro.props;
+const { item, info, prev, next } = Astro.props;
+const section = Astro.params.section!;
 const localVideo = video(item);
-const bvid = item.metadata.bilibili_url?.match(/\/video\/(BV[a-zA-Z0-9]+)/)?.[1];
+const bvid = item.metadata.bilibili_url?.match(
+  /\/video\/(BV[a-zA-Z0-9]+)/
+)?.[1];
+const cover = images(item)[0];
+const { project_status, demo_tool, mood, source_url, demo_url, stack } =
+  item.metadata;
+const date = new Date(item.published_at).toLocaleDateString("zh-CN", {
+  timeZone: config.site.timezone,
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+const isProject = item.kind === "project";
 ---
-<Layout title={`${item.title} | ${config.site.title}`} description={item.description} ogImage={images(item)[0] ? `/${images(item)[0]}` : undefined}>
+
+<Layout
+  title={`${item.title} | ${config.site.title}`}
+  description={item.description}
+  ogImage={cover ? "/" + cover : undefined}
+>
   <Header />
-  <main id="main-content" class="app-layout py-8" data-pagefind-body>
-    <a class="text-accent" href={`/${Astro.params.section}/`}>← {info.title}</a>
-    <h1 class="mt-6 text-3xl font-bold">{item.title}</h1>
-    <p class="content-meta my-3"><time datetime={item.published_at}>{new Date(item.published_at).toLocaleString("zh-CN", { timeZone: config.site.timezone })}</time>{item.metadata.mood && <span>{item.metadata.mood}</span>}</p>
-    {item.kind === "gallery" && <Gallery files={images(item)} title={item.title} />}
-    {item.kind === "video" && (localVideo ? <video class="blog-video" controls preload="metadata" playsinline poster={images(item)[0] ? `/${images(item)[0]}` : undefined}><source src={`/${localVideo}`} />浏览器不支持视频播放。</video> : bvid ? <iframe class="blog-video" src={`https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&autoplay=0`} title={item.title} allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe> : <p class="empty-state">暂无可播放的视频。</p>)}
+  <main id="main-content" class="app-layout entry-page" data-pagefind-body>
+    <a class="entry-back" data-pagefind-ignore href={`/${section}/`}
+      ><IconArrowLeft width="18" height="18" />{info.title}</a
+    >
+    <h1 class="entry-title">{item.title}</h1>
+    <div class="byline">
+      {mood && <span>{mood}</span>}
+      {
+        isProject && project_status && (
+          <span>{statusLabel[project_status]}</span>
+        )
+      }
+      <time datetime={item.published_at}>{date}</time>
+      {stack?.length ? <small>{stack.join(" · ")}</small> : null}
+    </div>
+    {
+      item.description !== item.title && (
+        <p class="entry-lead">{item.description}</p>
+      )
+    }
+    {item.kind === "gallery" && <Gallery item={item} />}
+    {
+      item.kind === "video" &&
+        (localVideo ? (
+          <video
+            class="blog-video"
+            controls
+            preload="metadata"
+            playsinline
+            poster={cover ? "/" + cover : undefined}
+            aria-label={item.title}
+          >
+            <source src={`/${localVideo}`} />
+            浏览器不支持视频播放。
+          </video>
+        ) : bvid ? (
+          <iframe
+            class="blog-video"
+            src={`https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&autoplay=0`}
+            title={item.title}
+            allow="fullscreen; picture-in-picture"
+            allowfullscreen
+            loading="lazy"
+            referrerpolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <p class="empty-state">暂无可播放的视频。</p>
+        ))
+    }
+    {
+      isProject && demo_tool ? (
+        <ProjectLab tool={demo_tool} example={images(item)[1] || cover} />
+      ) : (
+        (isProject || item.kind === "diary") &&
+        cover && (
+          <img
+            class="entry-image"
+            src={`/${cover}`}
+            alt={caption(item)}
+            width="800"
+            height="450"
+          />
+        )
+      )
+    }
+    {
+      isProject && (source_url || demo_url) && (
+        <div class="project-links">
+          {source_url && (
+            <a href={source_url} rel="noopener noreferrer" target="_blank">
+              查看源码 ↗
+            </a>
+          )}
+          {demo_url && (
+            <a href={demo_url} rel="noopener noreferrer" target="_blank">
+              在线演示 ↗
+            </a>
+          )}
+        </div>
+      )
+    }
     <article class="app-prose mt-8" set:html={item.html} />
-    {item.kind === "project" && <div class="project-links">{item.metadata.source_url && <a href={item.metadata.source_url} rel="noopener noreferrer" target="_blank">源码 ↗</a>}{item.metadata.demo_url && <a href={item.metadata.demo_url} rel="noopener noreferrer" target="_blank">在线演示 ↗</a>}{item.metadata.stack?.length && <span>{item.metadata.stack.join(" · ")}</span>}</div>}
+    {
+      (prev || next) && (
+        <nav
+          class="entry-next"
+          aria-label={info.title + "导航"}
+          data-pagefind-ignore
+        >
+          {prev && (
+            <a href={contentUrl(section, prev)}>
+              <IconArrowLeft width="17" />
+              {prev.title}
+            </a>
+          )}
+          {next && (
+            <a class="next" href={contentUrl(section, next)}>
+              {next.title}
+              <IconArrowRight width="17" />
+            </a>
+          )}
+        </nav>
+      )
+    }
   </main>
   <Footer />
 </Layout>

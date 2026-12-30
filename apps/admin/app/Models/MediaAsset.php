@@ -1,3 +1,15 @@
 <?php
+
 namespace App\Models;
-class MediaAsset extends \Illuminate\Database\Eloquent\Model {protected $guarded=[];}
+
+use Illuminate\Database\Eloquent\Model;
+
+class MediaAsset extends Model
+{
+    protected $guarded = [];
+
+    public function isVideo(): bool
+    {
+        return in_array(strtolower(pathinfo($this->path, PATHINFO_EXTENSION)), ['mp4', 'webm'], true);
+    }
+}

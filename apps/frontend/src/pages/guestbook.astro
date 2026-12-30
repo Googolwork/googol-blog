@@ -2,22 +2,88 @@
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
-import Main from "@/components/Main.astro";
+import { siteMedia } from "@/utils/collections";
 import config from "@/config";
 ---
-<Layout title={`留言 | ${config.site.title}`}>
+
+<Layout
+  title={`留言 | ${config.site.title}`}
+  description={`给 ${config.site.author} 留言。`}
+  ogImage={siteMedia.guestbook_image
+    ? "/" + siteMedia.guestbook_image
+    : undefined}
+>
   <Header />
-  <Main pageTitle="留言" pageDesc="路过这里，留下一句话。">
+  <main id="main-content" class="app-layout collection-page guestbook-page">
+    <header class="collection-title guestbook-intro">
+      <div>
+        <h1>留言</h1>
+        <p>
+          很高兴你来过。留言审核通过后会在这里公开。{
+            siteMedia.contact_email && (
+              <>
+                私下交流请写信给{" "}
+                <a
+                  class="text-accent"
+                  href={`mailto:${siteMedia.contact_email}`}
+                >
+                  {siteMedia.contact_email}
+                </a>
+                。
+              </>
+            )
+          }
+        </p>
+      </div>
+      {
+        siteMedia.guestbook_image && (
+          <img
+            src={`/${siteMedia.guestbook_image}`}
+            alt=""
+            width="800"
+            height="450"
+          />
+        )
+      }
+    </header>
     <form id="guestbook-form" class="guestbook-form">
-      <label>称呼<input name="name" required maxlength="60" autocomplete="nickname" /></label>
-      <label>留言<textarea name="body" required maxlength="1000" rows="4"></textarea></label>
-      <div hidden aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+      <label
+        >称呼<input
+          name="name"
+          required
+          maxlength="60"
+          autocomplete="nickname"
+        /></label
+      >
+      <label
+        >留言<textarea
+          name="body"
+          required
+          maxlength="1000"
+          rows="5"
+          aria-describedby="message-length"></textarea></label
+      >
+      <output id="message-length" aria-live="off">0 / 1000</output>
+      <div hidden aria-hidden="true">
+        <label
+          >Website<input
+            name="website"
+            tabindex="-1"
+            autocomplete="off"
+          /></label>
+      </div>
       <button type="submit">提交留言</button>
       <p role="status" id="guestbook-status"></p>
     </form>
-    <section aria-label="已通过审核的留言" id="guestbook-list" aria-live="polite"><p>正在加载留言…</p></section>
+    <section
+      aria-label="已通过审核的留言"
+      id="guestbook-list"
+      aria-live="polite"
+    >
+      <p>正在加载留言…</p>
+    </section>
     <button type="button" id="guestbook-more" hidden>更多留言</button>
-  </Main>
+  </main>
   <Footer />
 </Layout>
 <script>
@@ -28,42 +94,91 @@ import config from "@/config";
     const list = document.querySelector<HTMLElement>("#guestbook-list")!;
     const status = document.querySelector<HTMLElement>("#guestbook-status")!;
     const more = document.querySelector<HTMLButtonElement>("#guestbook-more")!;
+    const message = form.querySelector("textarea")!;
+    const length = form.querySelector<HTMLOutputElement>("#message-length")!;
+    const count = () => {
+      length.value = message.value.length + " / " + message.maxLength;
+    };
+    message.addEventListener("input", count);
+    count();
     let page = 1;
     async function load(append = false) {
+      const target = append ? page + 1 : 1;
       more.disabled = true;
       try {
-        const response = await fetch(`/api/v1/guestbook?page=${page}`, { headers: { Accept: "application/json" } });
+        const response = await fetch(`/api/v1/guestbook?page=${target}`, {
+          headers: { Accept: "application/json" },
+        });
         if (!response.ok) throw new Error("加载失败，请稍后刷新重试。");
         const result = await response.json();
+        page = target;
         if (!append) list.replaceChildren();
         for (const item of result.data) {
           const article = document.createElement("article");
           article.className = "guestbook-entry";
-          const name = document.createElement("strong"); name.textContent = item.name;
-          const time = document.createElement("time"); time.dateTime = item.created_at; time.textContent = new Date(item.created_at).toLocaleDateString("zh-CN");
-          const body = document.createElement("p"); body.textContent = item.body;
-          article.append(name, time, body); list.append(article);
+          const name = document.createElement("strong");
+          name.textContent = item.name;
+          const time = document.createElement("time");
+          time.dateTime = item.created_at;
+          time.textContent = new Date(item.created_at).toLocaleDateString(
+            "zh-CN"
+          );
+          const body = document.createElement("p");
+          body.textContent = item.body;
+          article.append(name, time, body);
+          list.append(article);
         }
         if (!list.children.length) list.textContent = "还没有公开留言。";
         more.hidden = !result.next_page_url;
-      } catch (error) { if (!append) list.textContent = "留言服务暂时不可用，请稍后再来。"; }
-      finally { more.disabled = false; }
+      } catch (error) {
+        if (!append) list.textContent = "留言服务暂时不可用，请稍后再来。";
+        else status.textContent = "未能加载更多留言，请重试。";
+      } finally {
+        more.disabled = false;
+      }
     }
-    more.addEventListener("click", () => { page++; load(true); });
+    more.addEventListener("click", () => {
+      load(true);
+    });
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
-      submit.disabled = true; status.textContent = "正在提交…";
+      const submit = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]"
+      )!;
+      submit.disabled = true;
+      status.textContent = "正在提交…";
       try {
-        const csrf = await fetch("/api/v1/csrf", { headers: { Accept: "application/json" }, credentials: "same-origin" });
+        const csrf = await fetch("/api/v1/csrf", {
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
         if (!csrf.ok) throw new Error("无法建立安全会话，请刷新重试。");
         const { token } = await csrf.json();
-        const response = await fetch("/api/v1/guestbook", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": token }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        const response = await fetch("/api/v1/guestbook", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": token,
+          },
+          body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        });
         const result = await response.json();
-        if (!response.ok) throw new Error(response.status === 429 ? "提交太频繁，请稍后再试。" : result.message || "提交失败，请稍后重试。");
-        status.textContent = result.message; form.reset();
-      } catch (error) { status.textContent = String(error).replace(/^Error: /, ""); }
-      finally { submit.disabled = false; }
+        if (!response.ok)
+          throw new Error(
+            response.status === 429
+              ? "提交太频繁，请稍后再试。"
+              : result.message || "提交失败，请稍后重试。"
+          );
+        status.textContent = result.message;
+        form.reset();
+        count();
+      } catch (error) {
+        status.textContent = String(error).replace(/^Error: /, "");
+      } finally {
+        submit.disabled = false;
+      }
     });
     load();
   });

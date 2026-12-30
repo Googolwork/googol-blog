@@ -2,8 +2,9 @@
 import { getEntry, render } from "astro:content";
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
-import Breadcrumb from "@/components/Breadcrumb.astro";
-import Main from "@/components/Main.astro";
+import Artwork from "@/components/Artwork.astro";
+import { siteMedia } from "@/utils/collections";
+
 import Footer from "@/components/Footer.astro";
 import config from "@/config";
 import settings from "@/data/site-settings.json";
@@ -22,17 +23,27 @@ const aboutHtml = (settings as { about_html?: string }).about_html;
 
 <Layout
   title={`${about.data.title} | ${config.site.title}`}
-  description={about.data.description}
+  description={config.site.description}
   ogImage={about.data.ogImage}
   canonicalURL={about.data.canonicalURL}
 >
   <Header />
 
-  <Breadcrumb />
-
-  <Main pageTitle={about.data.title} class="app-prose">
-    {aboutHtml !== undefined ? <div set:html={aboutHtml} /> : <Content />}
-  </Main>
+  <main class="app-layout about-page" id="main-content" data-pagefind-body>
+    <h1 class="entry-title">{about.data.title}</h1>
+    <p class="entry-lead">{config.site.description}</p>
+    {(siteMedia.hero_image || siteMedia.hero_image_dark) && <Artwork />}
+    <article class="app-prose">
+      {aboutHtml !== undefined ? <div set:html={aboutHtml} /> : <Content />}
+    </article>
+    {
+      siteMedia.contact_email && (
+        <a href={`mailto:${siteMedia.contact_email}`} class="about-contact">
+          {siteMedia.contact_email}
+        </a>
+      )
+    }
+  </main>
 
   <Footer />
 </Layout>

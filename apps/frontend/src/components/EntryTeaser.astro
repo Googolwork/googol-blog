@@ -1,0 +1,73 @@
+---
+import config from "@/config";
+import {
+  contentUrl,
+  images,
+  caption,
+  preview,
+  statusLabel,
+  type BlogContent,
+  type sections,
+} from "@/utils/collections";
+interface Props {
+  section: keyof typeof sections;
+  item: BlogContent;
+  home?: boolean;
+}
+const { section, item, home } = Astro.props;
+const Heading = home ? "h3" : "h2";
+const files = images(item);
+const { mood, project_status, stack } = item.metadata;
+const date = new Date(item.published_at)
+  .toLocaleDateString("zh-CN", {
+    timeZone: config.site.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+  .replaceAll("/", ".");
+---
+
+<article class:list={["entry-teaser", `entry-${section}`, { compact: home }]}>
+  <a href={contentUrl(section, item)}>
+    {
+      files[0] && (
+        <div class="cover-frame">
+          <img
+            src={preview(files[0])}
+            alt={caption(item)}
+            width="560"
+            height="315"
+            loading="lazy"
+          />
+          {section === "videos" && (
+            <span class="play-sign" aria-hidden="true" />
+          )}
+          {section === "gallery" && (
+            <span class="photo-count">{files.length} 张</span>
+          )}
+        </div>
+      )
+    }
+    <div class="teaser-copy">
+      {
+        section !== "projects" && (
+          <div class="byline">
+            {mood && <span>{mood}</span>}
+            <time datetime={item.published_at}>{date}</time>
+          </div>
+        )
+      }
+      <Heading>{item.title}</Heading>
+      <p>{item.description}</p>
+      {
+        !home && section === "projects" && (
+          <div class="byline">
+            {project_status && <span>{statusLabel[project_status]}</span>}
+            {stack?.length ? <small>{stack.join(" · ")}</small> : null}
+          </div>
+        )
+      }
+    </div>
+  </a>
+</article>

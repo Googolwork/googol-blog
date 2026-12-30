@@ -47,6 +47,7 @@ const publishDate = (post: CollectionEntry<"posts">) =>
   <Breadcrumb />
 
   <Main pageTitle={t.pages.archivesTitle} pageDesc={t.pages.archivesDesc}>
+    {!filteredPosts.length && <p class="empty-state">暂无归档文章。</p>}
     {
       Object.entries(
         getPostsByGroupCondition(filteredPosts, post =>
@@ -89,7 +90,7 @@ const publishDate = (post: CollectionEntry<"posts">) =>
                           )
                       )
                       .map(data => (
-                        <Card {...data} />
+                        <Card {...data} display="archive" />
                       ))}
                   </ul>
                 </div>

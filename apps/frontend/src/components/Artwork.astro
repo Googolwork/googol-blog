@@ -1,0 +1,29 @@
+---
+import { siteMedia } from "@/utils/collections";
+const { hero_image: day, hero_image_dark: night } = siteMedia;
+---
+
+{
+  (day || night) && (
+    <div class="journal-art" aria-hidden="true">
+      <img
+        class:list={{ "dark:hidden": day && night }}
+        src={`/${day || night}`}
+        alt=""
+        width="1672"
+        height="941"
+        fetchpriority="high"
+      />
+      {day && night && (
+        <img
+          class="hidden dark:block"
+          src={`/${night}`}
+          loading="lazy"
+          alt=""
+          width="1672"
+          height="941"
+        />
+      )}
+    </div>
+  )
+}

@@ -12,10 +12,14 @@ class Publisher {
     public function tick(): void {
         $root = config('blog.exchange'); File::ensureDirectoryExists($root.'/requests');
         File::ensureDirectoryExists($root.'/results');
-        foreach (glob($root.'/results/*.json') ?: [] as $path) {
+        // Only in-flight publications can change. Completed results stay on disk for diagnostics.
+        foreach (Publication::whereIn('status', ['pending', 'building'])->get() as $record) {
+            $path = $root.'/results/'.$record->getKey().'.json';
+            if (!is_file($path)) continue;
             $data = json_decode(File::get($path), true);
             if (is_array($data) && in_array($data['status'] ?? '', ['building','published','failed'], true)) {
-                Publication::whereKey(basename($path,'.json'))->update(['status'=>$data['status'],'release_id'=>$data['release_id']??null,'message'=>mb_substr((string)($data['message']??''),0,4000),'updated_at'=>now()]);
+                $record->fill(['status'=>$data['status'],'release_id'=>$data['release_id']??null,'message'=>mb_substr((string)($data['message']??''),0,4000)]);
+                if ($record->isDirty()) $record->save();
             }
         }
         if (!is_file($root.'/dirty')) return;

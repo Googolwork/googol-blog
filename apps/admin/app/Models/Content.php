@@ -15,6 +15,8 @@ class Content extends Model {
                 'visibility'=>'required|in:public,private',
                 'metadata.source_url'=>'nullable|url:http,https',
                 'metadata.demo_url'=>'nullable|url:http,https',
+                'metadata.demo_tool'=>'nullable|in:palette,dither,typeset',
+                'metadata.image_captions'=>'nullable|string|max:5000',
                 'metadata.bilibili_url'=>['nullable','url:https','regex:~^https://(?:www\\.)?bilibili\\.com/video/BV[a-zA-Z0-9]+/?(?:\\?.*)?$~D'],
                 'media'=>'nullable|array',
                 'media.*'=>['string','regex:~^media/[a-zA-Z0-9_-]+\\.(jpg|jpeg|png|gif|webp|mp4|webm)$~D'],
@@ -28,6 +30,14 @@ class Content extends Model {
         });
         static::saved(fn () => app(Publisher::class)->request());
         static::deleted(fn () => app(Publisher::class)->request());
+    }
+    public function editorialState(): string {
+        return match (true) {
+            $this->status !== 'published' => '草稿',
+            $this->visibility !== 'public' => '私密',
+            !$this->published_at || $this->published_at->isFuture() => '定时',
+            default => '公开',
+        };
     }
     public function scopePubliclyVisible($query) {
         return $query->where('status','published')->where('visibility','public')->where('published_at','<=',now());

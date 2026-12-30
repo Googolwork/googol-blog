@@ -1,0 +1,263 @@
+---
+type Props = { tool: "palette" | "dither" | "typeset"; example?: string };
+const { tool, example } = Astro.props;
+const sample =
+  "风把白色的窗帘吹起来，桌面忽然亮了一下。远处那班黄色电车刚刚驶过海岸线，窗边还剩一杯半凉的咖啡。我在稿纸上补了最后一个句号。";
+---
+
+<section
+  class="project-lab"
+  data-lab={tool}
+  data-example={example ? "/" + example : undefined}
+  data-pagefind-ignore
+  aria-label="项目体验"
+>
+  {
+    tool === "typeset" ? (
+      <>
+        <div class="lab-controls">
+          <label>
+            字体
+            <select name="font">
+              <>
+                <option value="sans-serif">黑体</option>
+                <option value="serif">宋体</option>
+              </>
+            </select>
+          </label>
+          <label>
+            字号{" "}
+            <>
+              <output data-size>18 px</output>
+              <input name="size" type="range" min="14" max="28" value="18" />
+            </>
+          </label>
+          <label>
+            行高{" "}
+            <>
+              <output data-space>1.9</output>
+              <input
+                name="space"
+                type="range"
+                min="1.3"
+                max="2.4"
+                step="0.1"
+                value="1.9"
+              />
+            </>
+          </label>
+        </div>
+        <textarea aria-label="排版样文" maxlength="2000" rows="5">
+          {sample}
+        </textarea>
+        <div class="lab-actions">
+          <>
+            <button type="button" data-copy>
+              复制 CSS
+            </button>
+            <button type="button" data-reset>
+              还原样文
+            </button>
+          </>
+        </div>
+      </>
+    ) : (
+      <>
+        <div class="lab-controls">
+          <label class="lab-pick">
+            选择图片
+            <input type="file" accept="image/png,image/webp,image/jpeg" />
+          </label>
+          {tool === "palette" ? (
+            <label>
+              颜色数
+              <select name="amount">
+                {[3, 4, 5, 6, 7, 8].map(n => (
+                  <option selected={n === 5}>{n}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label>
+                网点
+                <select name="pattern">
+                  <option value="floyd-steinberg">Floyd-Steinberg</option>
+                  <option value="atkinson">Atkinson</option>
+                </select>
+              </label>
+              <label>
+                长边
+                <select name="amount">
+                  {[160, 240, 360, 480].map(n => (
+                    <option value={n} selected={n === 360}>
+                      {n} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+        <div class="lab-render">
+          <img data-original alt="原图" />
+          {tool === "dither" && <canvas aria-label="黑白网点图" />}
+        </div>
+        {tool === "palette" && <div class="swatches" />}
+        <div class="lab-actions">
+          {tool === "palette" ? (
+            <button type="button" data-copy disabled>
+              复制 CSS
+            </button>
+          ) : (
+            <button type="button" data-save disabled>
+              下载 PNG
+            </button>
+          )}
+          {example && (
+            <button type="button" data-reset>
+              恢复示例
+            </button>
+          )}
+        </div>
+      </>
+    )
+  }
+  <p role="status" aria-live="polite"></p>
+</section>
+<script>
+  import { initLab } from "@/scripts/projectLab";
+  document.addEventListener("astro:page-load", () => {
+    const lab = document.querySelector<HTMLElement>("[data-lab]");
+    if (lab && !lab.dataset.ready) {
+      lab.dataset.ready = "true";
+      initLab(lab);
+    }
+  });
+</script>
+<style is:global>
+  .project-lab {
+    margin-top: 26px;
+    border: 1px solid var(--border);
+    padding: 20px;
+    border-radius: 6px;
+  }
+  .lab-controls,
+  .lab-actions {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .lab-controls {
+    margin-bottom: 18px;
+    justify-content: space-between;
+  }
+  .lab-controls label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .lab-controls input[type="range"] {
+    width: 94px;
+    accent-color: var(--accent);
+  }
+  .project-lab :is(button, select),
+  .lab-pick {
+    border: 1px solid var(--border);
+    background: var(--background);
+    border-radius: 4px;
+    padding: 7px 12px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .project-lab button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .lab-pick {
+    position: relative;
+    overflow: hidden;
+  }
+  .lab-pick:focus-within {
+    outline: 2px solid var(--accent);
+  }
+  .lab-pick input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    cursor: pointer;
+  }
+  .lab-render {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+  }
+  .lab-render :is(img, canvas) {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    height: auto;
+    max-height: 370px;
+    object-fit: contain;
+  }
+  .lab-render canvas {
+    image-rendering: pixelated;
+  }
+  .lab-actions {
+    margin-top: 18px;
+  }
+  .lab-actions button:first-child {
+    background: var(--accent);
+    color: var(--background);
+    border-color: var(--accent);
+  }
+  .swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .swatches button {
+    padding: 0 0 4px;
+    overflow: hidden;
+    font-size: 12px;
+  }
+  .swatches span {
+    display: block;
+    height: 54px;
+    margin-bottom: 6px;
+  }
+  .project-lab textarea {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    resize: vertical;
+  }
+  .project-lab [role="status"]:not(:empty) {
+    color: var(--muted-foreground);
+    font-size: 14px;
+    margin-top: 14px;
+  }
+  @media (max-width: 600px) {
+    .project-lab {
+      padding: 14px;
+    }
+    .lab-render {
+      flex-direction: column;
+    }
+    .lab-render :is(img, canvas) {
+      flex: auto;
+      max-height: 230px;
+    }
+    .lab-controls {
+      justify-content: flex-start;
+    }
+  }
+</style>

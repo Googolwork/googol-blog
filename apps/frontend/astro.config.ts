@@ -20,6 +20,7 @@ import rehypeSanitize from "rehype-sanitize";
 
 export default defineConfig({
   site: config.site.url,
+  trailingSlash: "always",
   integrations: [
     mdx(),
     sitemap({

@@ -1,142 +1,177 @@
 ---
 import { getCollection } from "astro:content";
-import { getRelativeLocaleUrl } from "astro:i18n";
-import IconRss from "@/assets/icons/IconRss.svg";
-import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
-import Socials from "@/components/Socials.astro";
 import Card from "@/components/Card.astro";
-import LinkButton from "@/components/LinkButton.astro";
+import EntryTeaser from "@/components/EntryTeaser.astro";
+import JournalHeading from "@/components/JournalHeading.astro";
+import Artwork from "@/components/Artwork.astro";
+import Socials from "@/components/Socials.astro";
+import IconRss from "@/assets/icons/IconRss.svg";
+import Mail from "@/assets/icons/socials/mail.svg";
 import { getSortedPosts } from "@/utils/getSortedPosts";
-import { useTranslations } from "@/i18n";
 import config from "@/config";
-import { contents, sections } from "@/utils/collections";
+import { bySection, siteMedia } from "@/utils/collections";
 
-const { socials, posts: postsConfig } = config;
-
-const locale = Astro.currentLocale ?? config.site.lang;
-const t = useTranslations(locale);
-
-const posts = await getCollection("posts");
-const sortedPosts = getSortedPosts(posts);
-const featuredPosts = sortedPosts.filter(({ data }) => data.featured);
-const recentPosts = sortedPosts.filter(({ data }) => !data.featured);
-const homePath = getRelativeLocaleUrl(locale, "");
+const posts = getSortedPosts(await getCollection("posts"));
+const featured = posts.filter(post => post.data.featured).slice(0, 3);
+const recent = posts
+  .filter(post => !featured.includes(post))
+  .slice(0, config.posts.perIndex);
+const projects = bySection("projects").slice(0, 4);
+const galleries = bySection("gallery").slice(0, 3);
+const notes = bySection("diary").slice(0, 3);
+const clips = bySection("videos").slice(0, 3);
+const illustration = siteMedia.hero_image || siteMedia.hero_image_dark;
 ---
 
-<Layout>
+<Layout ogImage={illustration ? "/" + illustration : undefined}>
   <Header />
   <main
     id="main-content"
     data-layout="index"
-    data-home-path={homePath}
-    class="app-layout my-1"
+    data-home-path="/"
+    class="journal-width journal-home"
   >
-    <section id="hero" class="border-border border-b pt-8 pb-6">
-      <h1 class="my-4 inline-block text-4xl font-bold sm:my-8 sm:text-5xl">
-        你好，我是 {config.site.author}
-      </h1>{" "}
-      <a
-        target="_blank"
-        href={`${import.meta.env.BASE_URL.replace(/\/?$/, "/")}rss.xml`}
-        class="inline-block"
-        aria-label="RSS 订阅"
-        title="RSS 订阅"
-      >
-        <IconRss
-          width={20}
-          height={20}
-          class="stroke-accent scale-125 stroke-3 rtl:-rotate-90"
-        />
-        <span class="sr-only">RSS 订阅</span>
-      </a>
-
-      <p>
-        {config.site.description}
-      </p>
-      <p class="mt-2">
-        阅读{" "}
-        <LinkButton
-          class="hover:text-accent underline decoration-dashed underline-offset-4"
-          href={getRelativeLocaleUrl(locale, "posts")}
-        >
-          我的文章
-        </LinkButton>{" "}
-        ，或了解更多{" "}<a
-          class="hover:text-accent underline decoration-dashed underline-offset-4"
-          href={getRelativeLocaleUrl(locale, "about")}>关于我</a
-        >。
-      </p>
-      {
-        socials.length > 0 && (
-          <div class="mt-4 flex max-sm:flex-col sm:items-center">
-            <div class="me-2 mb-1 whitespace-nowrap sm:mb-0">
-              {t.home.socialLinks}:
-            </div>
-            <Socials />
-          </div>
-        )
-      }
-    </section>
-
-    {
-      featuredPosts.length > 0 && (
-        <section
-          id="featured"
-          class:list={[
-            "pt-12 pb-6",
-            { "border-border border-b": recentPosts.length > 0 },
-          ]}
-        >
-          <h2 class="text-2xl font-semibold tracking-wide">
-            {t.home.featured}
-          </h2>
-          <ul>
-            {featuredPosts.map(data => (
-              <Card variant="h3" {...data} />
-            ))}
-          </ul>
-        </section>
-      )
-    }
-
-    {
-      recentPosts.length > 0 && (
-        <section id="recent-posts" class="pt-12 pb-6">
-          <h2 class="text-2xl font-semibold tracking-wide">
-            {t.home.recentPosts}
-          </h2>
-          <ul>
-            {recentPosts.slice(0, postsConfig.perIndex).map(data => (
-              <Card variant="h3" {...data} />
-            ))}
-          </ul>
-        </section>
-      )
-    }
-
-    <section class="border-border border-t pt-10 pb-6">
-      <h2 class="text-2xl font-semibold tracking-wide">继续探索</h2>
-      <div class="mt-5 grid gap-5 sm:grid-cols-2">
-        {Object.entries(sections).map(([section, info]) => {
-          const count = contents.filter(item => item.kind === info.kind).length;
-          return <a class="border-border block border p-4 hover:border-accent" href={`/${section}/`}><div class="content-meta"><span>{info.title}</span><span>{count} 条公开内容</span></div><p class="mt-3">{info.description}</p></a>;
-        })}
+    <section
+      id="hero"
+      class:list={["journal-intro", { illustrated: illustration }]}
+    >
+      <Artwork />
+      <div class="intro-copy">
+        <h1>你好，我是 <span>{config.site.author}</span></h1>
+        <p>{config.site.description}</p>
+        <div class="home-links">
+          <Socials />
+          {
+            siteMedia.contact_email && (
+              <a
+                href={`mailto:${siteMedia.contact_email}`}
+                title={siteMedia.contact_email}
+              >
+                <Mail aria-hidden="true" />
+                联系我
+              </a>
+            )
+          }
+          <a href="/rss.xml"><IconRss aria-hidden="true" />RSS</a>
+        </div>
       </div>
     </section>
 
-    <div class="my-8 text-center">
-      <LinkButton href={getRelativeLocaleUrl(locale, "posts")}>
-        {t.home.allPosts}
-        <IconArrowRight class="inline-block rtl:-rotate-180" />
-      </LinkButton>
-    </div>
+    {
+      featured.length > 0 && (
+        <section id="featured" class="journal-band">
+          <JournalHeading title="精选文章" href="/posts/" label="全部文章" />
+          <ul
+            class:list={[
+              "feature-grid",
+              { "feature-single": featured.length === 1 },
+            ]}
+          >
+            {featured.map(post => (
+              <Card
+                variant="h3"
+                {...post}
+                display={featured.length === 1 ? "row" : "featured"}
+              />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    {
+      (recent.length > 0 || projects.length > 0) && (
+        <div
+          class:list={[
+            "journal-band",
+            { "journal-columns": recent.length && projects.length },
+          ]}
+        >
+          {recent.length > 0 && (
+            <section>
+              <JournalHeading
+                title="最新文章"
+                href="/archives/"
+                label="时间归档"
+              />
+              <ul>
+                {recent.map(post => (
+                  <Card {...post} variant="h3" />
+                ))}
+              </ul>
+            </section>
+          )}
+          {projects.length > 0 && (
+            <section>
+              <JournalHeading
+                title="项目作品"
+                href="/projects/"
+                label="全部项目"
+              />
+              <div class="home-projects">
+                {projects.map(item => (
+                  <EntryTeaser item={item} section="projects" home />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )
+    }
+
+    {
+      galleries.length > 0 && (
+        <section class="journal-band">
+          <JournalHeading title="相册" href="/gallery/" label="全部相册" />
+          <div class="feature-grid">
+            {galleries.map(item => (
+              <EntryTeaser item={item} section="gallery" home />
+            ))}
+          </div>
+        </section>
+      )
+    }
+    {
+      notes.length > 0 && (
+        <section class="journal-band">
+          <JournalHeading title="日记" href="/diary/" label="全部日记" />
+          <div class="feature-grid">
+            {notes.map(item => (
+              <EntryTeaser item={item} section="diary" home />
+            ))}
+          </div>
+        </section>
+      )
+    }
+    {
+      clips.length > 0 && (
+        <section class="journal-band">
+          <JournalHeading title="视频" href="/videos/" label="全部视频" />
+          <div class={clips.length === 3 ? "feature-grid" : "pair-grid"}>
+            {clips.map(item => (
+              <EntryTeaser item={item} section="videos" home />
+            ))}
+          </div>
+        </section>
+      )
+    }
+    {
+      posts.length === 0 &&
+        ![projects, galleries, notes, clips].some(group => group.length) && (
+          <p class="empty-state">
+            还没有公开内容。
+            <a class="text-accent" href="/about/">
+              关于我
+            </a>
+          </p>
+        )
+    }
   </main>
   <Footer />
 </Layout>
-
 <script>
   document.addEventListener("astro:page-load", () => {
     const indexLayout = (document.querySelector("#main-content") as HTMLElement)

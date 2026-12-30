@@ -2,30 +2,54 @@
 import type { CollectionEntry } from "astro:content";
 import { getPostUrl } from "@/utils/getPostPaths";
 import { toTransitionName } from "@/utils/toTransitionName";
-import Datetime from "./Datetime.astro";
+import { preview } from "@/utils/collections";
+import config from "@/config";
 
 type Props = {
   variant?: "h2" | "h3";
+  display?: "row" | "featured" | "archive";
 } & CollectionEntry<"posts">;
 
-const { variant: Heading = "h2", id, data, filePath } = Astro.props;
-
-const { title, description, ...props } = data;
+const {
+  variant: Heading = "h2",
+  display = "row",
+  id,
+  data,
+  filePath,
+} = Astro.props;
+const { title, description, cover, pubDatetime, tags } = data;
+const date = pubDatetime
+  .toLocaleDateString("zh-CN", {
+    timeZone: config.site.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+  .replaceAll("/", ".");
 ---
 
-<li class="my-6">
-  <a
-    href={getPostUrl(id, filePath, Astro.currentLocale)}
-    class:list={[
-      "text-accent inline-block text-lg font-medium",
-      "decoration-dashed underline-offset-4 hover:underline",
-      "focus-visible:no-underline focus-visible:underline-offset-0",
-    ]}
-  >
-    <Heading transition:name={toTransitionName(id)}>
-      {title}
-    </Heading>
+<li class={`post-teaser teaser-${display}`}>
+  <a href={getPostUrl(id, filePath, Astro.currentLocale)}>
+    {
+      cover && display !== "archive" && (
+        <div class="cover-frame">
+          <img
+            src={preview(cover)}
+            alt=""
+            width="560"
+            height="315"
+            loading={display === "featured" ? "eager" : "lazy"}
+          />
+        </div>
+      )
+    }
+    <div class="teaser-copy">
+      <div class="byline">
+        {tags[0] && <span>{tags[0]}</span>}
+        <time datetime={pubDatetime.toISOString()}>{date}</time>
+      </div>
+      <Heading transition:name={toTransitionName(id)}>{title}</Heading>
+      {display !== "archive" && <p>{description}</p>}
+    </div>
   </a>
-  <Datetime {...props} />
-  <p>{description}</p>
 </li>

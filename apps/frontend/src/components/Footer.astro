@@ -1,31 +1,33 @@
 ---
 import type { HTMLAttributes } from "astro/types";
-import Socials from "./Socials.astro";
-import { useTranslations } from "@/i18n";
-import siteSettings from "@/data/site-settings.json";
-
-type Props = {
-  noMarginTop?: boolean;
-} & HTMLAttributes<"footer">;
-
+import config from "@/config";
+import { siteMedia } from "@/utils/collections";
+type Props = { noMarginTop?: boolean } & HTMLAttributes<"footer">;
 const { noMarginTop = false, class: className, ...attrs } = Astro.props;
-
-const t = useTranslations(Astro.currentLocale);
-const currentYear = new Date().getFullYear();
 ---
 
 <footer
-  class:list={["app-layout", { "mt-auto": !noMarginTop }, className]}
+  class:list={["site-footer", { "mt-auto": !noMarginTop }, className]}
   {...attrs}
 >
-  <div
-    class="border-border flex flex-col items-center justify-between border-t py-6 sm:flex-row-reverse sm:py-4"
-  >
-    <Socials />
-    <div class="my-2 flex max-w-full flex-col items-center text-center sm:flex-row">
-      <span>{t.footer.copyright} &#169; {currentYear}</span>
-      <span class="hidden sm:inline">&nbsp;|&nbsp;</span>
-      <span>{siteSettings.footer || t.footer.allRightsReserved}</span>
+  <div class="journal-width">
+    <div>
+      © {new Date().getFullYear()}
+      {config.site.author}{
+        siteMedia.footer && <span> · {siteMedia.footer}</span>
+      }
     </div>
+    <nav aria-label="页脚导航">
+      <a href="/tags/">标签</a>
+      {config.features.showArchives && <a href="/archives/">归档</a>}
+      <a href="/rss.xml">RSS</a>
+      {
+        siteMedia.contact_email && (
+          <a href={`mailto:${siteMedia.contact_email}`}>
+            {siteMedia.contact_email}
+          </a>
+        )
+      }
+    </nav>
   </div>
 </footer>

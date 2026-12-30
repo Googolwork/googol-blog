@@ -2,30 +2,50 @@
 import Layout from "@/layouts/Layout.astro";
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
-import Main from "@/components/Main.astro";
-import { contents, contentUrl, images, sections } from "@/utils/collections";
+import EntryTeaser from "@/components/EntryTeaser.astro";
+import { bySection, images, sections } from "@/utils/collections";
 import config from "@/config";
 
 export function getStaticPaths() {
-  return Object.entries(sections).map(([section, info]) => ({ params: { section }, props: { info } }));
+  return (Object.keys(sections) as (keyof typeof sections)[]).map(section => ({
+    params: { section },
+  }));
 }
-const { info } = Astro.props;
-const section = Astro.params.section!;
-const entries = contents.filter(item => item.kind === info.kind);
+const section = Astro.params.section as keyof typeof sections;
+const info = sections[section];
+const entries = bySection(section);
+const photo = entries.length && images(entries[0])[0];
 ---
-<Layout title={`${info.title} | ${config.site.title}`} description={info.description}>
+
+<Layout
+  title={`${info.title} | ${config.site.title}`}
+  description={info.description}
+  ogImage={photo ? "/" + photo : undefined}
+>
   <Header />
-  <Main pageTitle={info.title} pageDesc={info.description}>
+  <main
+    id="main-content"
+    class:list={[
+      "collection-page",
+      section === "diary" ? "app-layout" : "journal-width",
+    ]}
+  >
+    <header class="collection-title">
+      <h1>{info.title}<sup>{entries.length}</sup></h1>
+      <p>{info.description}</p>
+    </header>
     {entries.length === 0 && <p class="empty-state">暂时还没有公开内容。</p>}
-    <div class:list={["content-list", { "gallery-list": info.kind === "gallery" }]}>
-      {entries.map(item => <article>
-        {images(item)[0] && <a href={contentUrl(section, item)} tabindex="-1" aria-hidden="true"><img class="content-cover" src={`/${images(item)[0]}`} alt="" loading="lazy" width="640" height="480" /></a>}
-        <div class="content-meta"><time datetime={item.published_at}>{new Date(item.published_at).toLocaleDateString("zh-CN", { timeZone: config.site.timezone })}</time>{item.metadata.mood && <span>{item.metadata.mood}</span>}</div>
-        <h2><a href={contentUrl(section, item)}>{item.title}</a></h2>
-        <p>{item.description}</p>
-        {item.metadata.stack?.length && <p class="content-tags">{item.metadata.stack.join(" · ")}</p>}
-      </article>)}
+    <div
+      class:list={[
+        section === "diary"
+          ? "journal-feed"
+          : section === "gallery" || (section === "videos" && entries.length >= 3)
+            ? "feature-grid"
+            : "pair-grid",
+      ]}
+    >
+      {entries.map(item => <EntryTeaser {section} {item} />)}
     </div>
-  </Main>
+  </main>
   <Footer />
 </Layout>

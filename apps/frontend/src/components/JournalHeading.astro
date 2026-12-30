@@ -1,0 +1,16 @@
+---
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+interface Props {
+  title: string;
+  href: string;
+  label: string;
+}
+const { title, href, label } = Astro.props;
+---
+
+<div class="section-heading">
+  <h2>{title}</h2>
+  <a href={href}
+    >{label}<IconArrowRight aria-hidden="true" width="17" height="17" /></a
+  >
+</div>

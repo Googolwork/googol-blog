@@ -67,7 +67,7 @@ docker compose logs admin
 - [部署、升级与备份恢复](docs/operations.md) · [演示站验收范围](docs/deployment-googol-work.md)
 - [开发与贡献](CONTRIBUTING.md) · [问题反馈](https://github.com/Googolwork/googol-blog/issues) · [hello@googol.work](mailto:hello@googol.work)
 
-当前提供 Docker Compose 源码构建。演示站运行在 Linux amd64 + SQLite；ARM64、预构建多架构镜像和 MariaDB 运行环境的验证状态见[验收说明](docs/deployment-googol-work.md)。
+当前提供 Docker Compose 源码构建。演示站运行在 Linux amd64 + SQLite。[安装测试](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml)在 amd64 和 ARM64 上分别用 SQLite、MariaDB 验证首次安装与发布。详见[验收范围](docs/deployment-googol-work.md)。
 
 ## 许可与致谢
 

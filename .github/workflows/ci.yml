@@ -46,23 +46,42 @@ jobs:
         working-directory: apps/admin
 
   compose:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: compose (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     env:
-      COMPOSE_PROJECT_NAME: googol-ci-${{ github.run_id }}-${{ github.run_attempt }}
       APP_URL: http://localhost:18087
       APP_PORT: '18087'
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose config --quiet
-      - run: docker compose -f compose.yaml -f compose.mariadb.yaml config --quiet
-        env:
-          DB_PASSWORD: ci-only-database-password
-          DB_ROOT_PASSWORD: ci-only-root-password
-      - name: Build the SQLite stack from a clean checkout
-        run: docker compose up -d --build --wait --wait-timeout 180
-      - name: Exercise the first-run wizard and static publication
-        run: docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 admin php < .github/tests/first-run.php
-      - name: Stop isolated test containers
-        if: always()
-        run: docker compose down
+      - name: Check native runner architecture
+        run: test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+      - name: Install and publish from scratch with SQLite and MariaDB
+        shell: bash
+        run: |
+          for db in sqlite mariadb; do
+            echo "::group::First run on $db"
+            # Share the image build cache, never the setup token or data volumes.
+            export COMPOSE_PROJECT_NAME="googol-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$db"
+            export COMPOSE_FILE=compose.yaml
+            if [[ $db == mariadb ]]; then
+              export COMPOSE_FILE=compose.yaml:compose.mariadb.yaml
+              export DB_PASSWORD="$(openssl rand -hex 24)"
+              export DB_ROOT_PASSWORD="$(openssl rand -hex 24)"
+            fi
+            docker compose config --quiet
+            trap 'docker compose down' EXIT
+            docker compose up -d --build --wait --wait-timeout 180
+            docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e EXPECTED_DATABASE="$db" admin php < .github/tests/first-run.php
+            docker compose down
+            trap - EXIT
+            echo "::endgroup::"
+          done

@@ -59,7 +59,7 @@ docker compose -f compose.yaml -f compose.mariadb.yaml config --quiet
 docker compose -f compose.yaml -f compose.mariadb.yaml up -d --build
 ```
 
-以后也要传入相同的两个 Compose 文件。添加覆盖文件不会自动把 SQLite 里的数据转换为 MariaDB。以下备份步骤适用于默认 SQLite；MariaDB 需要额外做一致性数据库导出、恢复和验证。仓库 CI 检查覆盖文件能否解析，不等于验证了数据库运行或迁移。
+以后也要传入相同的两个 Compose 文件。[安装测试](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml)使用全新的 MariaDB 11.4 数据卷。**添加覆盖文件不会自动把 SQLite 里的数据转换为 MariaDB。** 以下备份步骤适用于默认 SQLite；MariaDB 需要额外做一致性数据库导出、恢复和验证。
 
 ## 停写备份
 

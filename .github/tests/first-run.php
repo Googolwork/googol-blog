@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
 use Psr\Http\Message\ResponseInterface;
 
 // Only the isolated CI stack opts in. Never initialize a developer's normal site.
@@ -27,6 +29,9 @@ function html(ResponseInterface $response): DOMXPath
 
     return new DOMXPath($document);
 }
+
+$driver = getenv('EXPECTED_DATABASE');
+check(in_array($driver, ['sqlite', 'mariadb'], true) && getenv('DB_CONNECTION') === $driver, 'Unexpected database configuration.');
 
 $client = new Client([
     'base_uri' => 'http://gateway/',
@@ -58,7 +63,11 @@ check($result->getStatusCode() === 302 && parse_url($result->getHeaderLine('Loca
 clearstatcache();
 check(!is_file($tokenFile) && $client->get('setup')->getStatusCode() === 404, 'Setup did not close.');
 check($client->get('admin/login')->getStatusCode() === 200, 'Admin login is unavailable.');
-echo "First administrator created, wizard closed.\n";
+$app = require 'bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+check(DB::connection()->getDriverName() === $driver, 'Wrong Laravel database driver.');
+check(DB::table('users')->where('email', 'owner@example.test')->count() === 1, 'First administrator not persisted.');
+echo "First administrator stored in $driver, wizard closed.\n";
 
 $deadline = time() + 240;
 do {

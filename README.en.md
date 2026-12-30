@@ -20,7 +20,7 @@ docker compose logs admin
 
 Use the one-time token from the admin log at [localhost:8080/setup](http://localhost:8080/setup). Set your site URL, time zone and first administrator. There is no default password. The first static build starts after setup. Open [the dashboard](http://localhost:8080/admin) to track it.
 
-The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. Linux amd64 with SQLite is the verified demo environment. ARM64 and MariaDB runtime validation are pending.
+The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. The demo runs on Linux amd64 with SQLite. [CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) tests clean installs and the first static publication with SQLite and MariaDB on native Linux amd64 and ARM64 runners. These are source builds, not prebuilt images or database migrations.
 
 ## Publishing
 

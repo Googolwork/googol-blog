@@ -1,0 +1,11 @@
+{
+  "title": "GOOGOL Blog",
+  "description": "一个写文章、做项目、记录日常的个人空间。",
+  "author": "站点作者",
+  "profile": "http://localhost:8080/about/",
+  "url": "http://localhost:8080/",
+  "timezone": "Asia/Shanghai",
+  "footer": "Built with GOOGOL Blog",
+  "postsPerIndex": 5,
+  "socials": []
+}

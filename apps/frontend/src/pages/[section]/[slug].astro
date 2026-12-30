@@ -1,0 +1,28 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import Gallery from "@/components/Gallery.astro";
+import { contents, images, sections, video } from "@/utils/collections";
+import config from "@/config";
+
+export function getStaticPaths() {
+  return Object.entries(sections).flatMap(([section, info]) => contents.filter(item => item.kind === info.kind).map(item => ({params: {section, slug: item.slug}, props: {item, info}})));
+}
+const { item, info } = Astro.props;
+const localVideo = video(item);
+const bvid = item.metadata.bilibili_url?.match(/\/video\/(BV[a-zA-Z0-9]+)/)?.[1];
+---
+<Layout title={`${item.title} | ${config.site.title}`} description={item.description} ogImage={images(item)[0] ? `/${images(item)[0]}` : undefined}>
+  <Header />
+  <main id="main-content" class="app-layout py-8" data-pagefind-body>
+    <a class="text-accent" href={`/${Astro.params.section}/`}>← {info.title}</a>
+    <h1 class="mt-6 text-3xl font-bold">{item.title}</h1>
+    <p class="content-meta my-3"><time datetime={item.published_at}>{new Date(item.published_at).toLocaleString("zh-CN", { timeZone: config.site.timezone })}</time>{item.metadata.mood && <span>{item.metadata.mood}</span>}</p>
+    {item.kind === "gallery" && <Gallery files={images(item)} title={item.title} />}
+    {item.kind === "video" && (localVideo ? <video class="blog-video" controls preload="metadata" playsinline poster={images(item)[0] ? `/${images(item)[0]}` : undefined}><source src={`/${localVideo}`} />浏览器不支持视频播放。</video> : bvid ? <iframe class="blog-video" src={`https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bvid)}&autoplay=0`} title={item.title} allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe> : <p class="empty-state">暂无可播放的视频。</p>)}
+    <article class="app-prose mt-8" set:html={item.html} />
+    {item.kind === "project" && <div class="project-links">{item.metadata.source_url && <a href={item.metadata.source_url} rel="noopener noreferrer" target="_blank">源码 ↗</a>}{item.metadata.demo_url && <a href={item.metadata.demo_url} rel="noopener noreferrer" target="_blank">在线演示 ↗</a>}{item.metadata.stack?.length && <span>{item.metadata.stack.join(" · ")}</span>}</div>}
+  </main>
+  <Footer />
+</Layout>

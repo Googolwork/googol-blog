@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/frontend
+      - run: npm run build
+        working-directory: apps/frontend
+      - run: npm run test:publisher
+        working-directory: apps/frontend
+
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, intl, gd, zip, sqlite3, pdo_sqlite
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: apps/admin
+      - run: php artisan test
+        working-directory: apps/admin
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose -f compose.yaml -f compose.mariadb.yaml config --quiet

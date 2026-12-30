@@ -1,0 +1,70 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import Main from "@/components/Main.astro";
+import config from "@/config";
+---
+<Layout title={`留言 | ${config.site.title}`}>
+  <Header />
+  <Main pageTitle="留言" pageDesc="路过这里，留下一句话。">
+    <form id="guestbook-form" class="guestbook-form">
+      <label>称呼<input name="name" required maxlength="60" autocomplete="nickname" /></label>
+      <label>留言<textarea name="body" required maxlength="1000" rows="4"></textarea></label>
+      <div hidden aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+      <button type="submit">提交留言</button>
+      <p role="status" id="guestbook-status"></p>
+    </form>
+    <section aria-label="已通过审核的留言" id="guestbook-list" aria-live="polite"><p>正在加载留言…</p></section>
+    <button type="button" id="guestbook-more" hidden>更多留言</button>
+  </Main>
+  <Footer />
+</Layout>
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const form = document.querySelector<HTMLFormElement>("#guestbook-form");
+    if (!form || form.dataset.ready) return;
+    form.dataset.ready = "true";
+    const list = document.querySelector<HTMLElement>("#guestbook-list")!;
+    const status = document.querySelector<HTMLElement>("#guestbook-status")!;
+    const more = document.querySelector<HTMLButtonElement>("#guestbook-more")!;
+    let page = 1;
+    async function load(append = false) {
+      more.disabled = true;
+      try {
+        const response = await fetch(`/api/v1/guestbook?page=${page}`, { headers: { Accept: "application/json" } });
+        if (!response.ok) throw new Error("加载失败，请稍后刷新重试。");
+        const result = await response.json();
+        if (!append) list.replaceChildren();
+        for (const item of result.data) {
+          const article = document.createElement("article");
+          article.className = "guestbook-entry";
+          const name = document.createElement("strong"); name.textContent = item.name;
+          const time = document.createElement("time"); time.dateTime = item.created_at; time.textContent = new Date(item.created_at).toLocaleDateString("zh-CN");
+          const body = document.createElement("p"); body.textContent = item.body;
+          article.append(name, time, body); list.append(article);
+        }
+        if (!list.children.length) list.textContent = "还没有公开留言。";
+        more.hidden = !result.next_page_url;
+      } catch (error) { if (!append) list.textContent = "留言服务暂时不可用，请稍后再来。"; }
+      finally { more.disabled = false; }
+    }
+    more.addEventListener("click", () => { page++; load(true); });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+      submit.disabled = true; status.textContent = "正在提交…";
+      try {
+        const csrf = await fetch("/api/v1/csrf", { headers: { Accept: "application/json" }, credentials: "same-origin" });
+        if (!csrf.ok) throw new Error("无法建立安全会话，请刷新重试。");
+        const { token } = await csrf.json();
+        const response = await fetch("/api/v1/guestbook", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": token }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(response.status === 429 ? "提交太频繁，请稍后再试。" : result.message || "提交失败，请稍后重试。");
+        status.textContent = result.message; form.reset();
+      } catch (error) { status.textContent = String(error).replace(/^Error: /, ""); }
+      finally { submit.disabled = false; }
+    });
+    load();
+  });
+</script>

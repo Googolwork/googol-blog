@@ -1,0 +1,52 @@
+services:
+  admin:
+    build: { context: ., dockerfile: docker/admin/Dockerfile }
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      APP_LOCALE: zh_CN
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /var/www/html/storage/database.sqlite
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      LOG_CHANNEL: stderr
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+      BLOG_EXCHANGE: /exchange
+    volumes:
+      [
+        data:/var/www/html/storage,
+        exchange:/exchange,
+        admin-public:/admin-public,
+      ]
+    restart: unless-stopped
+    healthcheck:
+      {
+        test: ["CMD", "php", "artisan", "blog:health"],
+        interval: 15s,
+        timeout: 5s,
+        retries: 10,
+      }
+  builder:
+    build: { context: ., dockerfile: docker/builder/Dockerfile }
+    environment:
+      {
+        BLOG_EXCHANGE: /exchange,
+        BLOG_RELEASES: /releases,
+        BLOG_MEDIA: /data/app/private,
+      }
+    volumes: [exchange:/exchange, releases:/releases, data:/data:ro]
+    restart: unless-stopped
+    mem_limit: 900m
+    depends_on: { admin: { condition: service_healthy } }
+  gateway:
+    build: { context: ., dockerfile: docker/gateway/Dockerfile }
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:80"]
+    volumes: [releases:/releases:ro, admin-public:/var/www/html/public:ro]
+    depends_on:
+      {
+        admin: { condition: service_healthy },
+        builder: { condition: service_started },
+      }
+    restart: unless-stopped
+volumes: { data: {}, exchange: {}, releases: {}, admin-public: {} }

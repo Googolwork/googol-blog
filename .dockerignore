@@ -1,0 +1,14 @@
+.git
+.env
+**/.env
+**/vendor
+**/node_modules
+**/storage
+**/database/*.sqlite*
+**/dist
+**/.astro
+**/public/pagefind
+**/bootstrap/cache/*.php
+runtime
+.runtime
+backups

@@ -11,7 +11,7 @@ class Initialize extends Command {
             if (!is_file($file)) {
                 File::put($file,bin2hex(random_bytes(24)));
                 chmod($file,0600);
-                $this->line('GOOGOL Blog installation token: '.trim(File::get($file)));
+                $this->line('Use bash ops/blogctl.sh token in a private terminal to complete setup.');
             }
         }
         return self::SUCCESS;

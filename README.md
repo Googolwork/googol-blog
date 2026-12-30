@@ -35,11 +35,11 @@
 git clone https://github.com/Googolwork/googol-blog.git
 cd googol-blog
 cp .env.example .env
-docker compose up -d --build
-docker compose logs admin
+docker compose up -d --build --wait
+bash ops/blogctl.sh token
 ```
 
-1. 首次构建需要下载依赖。等日志出现 `GOOGOL Blog installation token`，保管好这段一次性令牌。
+1. 首次构建需要下载依赖。在私有终端执行上面的 `token` 命令，保管好这段一次性令牌。
 2. 打开 [安装向导](http://localhost:8080/setup)，输入令牌、站名、作者、网址、时区和管理员信息。密码至少 12 位，**没有预设账号或密码**。
 3. 登录 [管理后台](http://localhost:8080/admin)，在「发布中心」确认首次构建完成，再访问 [首页](http://localhost:8080/)。
 

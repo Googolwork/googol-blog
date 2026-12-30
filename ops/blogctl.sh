@@ -196,8 +196,10 @@ wait_site() {
 require_tools
 project_lock
 case "${1:-}" in
+    token)
+        admin php -r 'if (!is_file("storage/app/setup-token")) {fwrite(STDERR, "Setup is closed.\n"); exit(1);} echo trim(file_get_contents("storage/app/setup-token")).PHP_EOL;' ;;
     backup|restore|verify)
         [[ $# == 2 && -n $2 ]] || fail 'Specify a private host directory'
         "$1" "$(realpath -m -- "$2")" ;;
-    *) fail 'Usage: bash ops/blogctl.sh backup|verify|restore DIRECTORY' ;;
+    *) fail 'Usage: bash ops/blogctl.sh token | backup|verify|restore DIRECTORY' ;;
 esac

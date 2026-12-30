@@ -45,10 +45,10 @@ location / {
 ```sh
 docker compose up -d --build
 docker compose ps
-docker compose logs admin
+bash ops/blogctl.sh token
 ```
 
-从首次启动日志取一次性安装令牌，访问 `/setup`。管理员创建后安装入口将关闭。令牌不要放进截图、仓库或 Issue。未完成初始化且最初的日志已轮转时，可以在受信任的终端用 `docker compose exec --user www-data admin cat storage/app/setup-token` 查看尚未使用的令牌。
+在私有终端取一次性安装令牌，访问 `/setup`。管理员创建后安装入口将关闭。令牌不要放进截图、仓库或 Issue。未完成初始化时可再次执行 `bash ops/blogctl.sh token`，令牌不再输出到服务日志。
 
 ## 可选 MariaDB
 

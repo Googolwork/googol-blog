@@ -1,0 +1,108 @@
+name: Candidate images
+
+on:
+  push:
+    branches: ['feature/v1-release']
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    if: github.repository == 'Googolwork/googol-blog' && startsWith(github.event.head_commit.message, 'candidate:')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate only this candidate job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push native images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          version=$(<VERSION)
+          [[ $version =~ ^1\.0\.0-(beta|rc)\.[1-9][0-9]*$ ]]
+          mkdir -p "$RUNNER_TEMP/refs"
+          for service in gateway admin builder; do
+            repo=ghcr.io/googolwork/googol-blog-$service
+            docker buildx build --platform "linux/$ARCH" --provenance=false --sbom=false \
+              --label "org.opencontainers.image.source=https://github.com/Googolwork/googol-blog" \
+              --label "org.opencontainers.image.version=$version" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=MIT" \
+              --metadata-file "$RUNNER_TEMP/image.json" -f "docker/$service/Dockerfile" \
+              --tag "$repo:build-$GITHUB_SHA-$ARCH" --push .
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+            [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "$repo@$digest" > "$RUNNER_TEMP/refs/$service-$ARCH"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: references-${{ matrix.arch }}
+          path: ${{ runner.temp }}/refs
+          retention-days: 7
+  index:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: references-*
+          path: ${{ runner.temp }}/refs
+          merge-multiple: true
+      - name: Authenticate for indexing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Verify native descriptors and write immutable image lock
+        run: |
+          set -euo pipefail
+          lock=$RUNNER_TEMP/images.lock
+          version=$(<VERSION)
+          for service in gateway admin builder; do
+            repo=ghcr.io/googolwork/googol-blog-$service
+            tag=$repo:$version-${GITHUB_SHA:0:12}
+            docker buildx imagetools create --tag "$tag" \
+              "$(<"$RUNNER_TEMP/refs/$service-amd64")" "$(<"$RUNNER_TEMP/refs/$service-arm64")"
+            docker buildx imagetools inspect --raw "$tag" | jq -e \
+              '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+            digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')
+            [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "$service $repo@$digest" >> "$lock"
+          done
+          digest=$(docker buildx imagetools inspect mariadb:11.4 | awk '/^Digest:/ {print $2; exit}')
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "database mariadb:11.4@$digest" >> "$lock"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/REVISION"
+          sed 's/^/    /' "$lock" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-lock
+          path: |
+            ${{ runner.temp }}/images.lock
+            ${{ runner.temp }}/REVISION
+          retention-days: 30

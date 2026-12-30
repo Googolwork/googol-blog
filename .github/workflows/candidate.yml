@@ -90,11 +90,11 @@ jobs:
               "$(<"$RUNNER_TEMP/refs/$service-amd64")" "$(<"$RUNNER_TEMP/refs/$service-arm64")"
             docker buildx imagetools inspect --raw "$tag" | jq -e \
               '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
-            digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')
+            digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ && !got {print $2; got=1}')
             [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
             echo "$service $repo@$digest" >> "$lock"
           done
-          digest=$(docker buildx imagetools inspect mariadb:11.4 | awk '/^Digest:/ {print $2; exit}')
+          digest=$(docker buildx imagetools inspect mariadb:11.4 | awk '/^Digest:/ && !got {print $2; got=1}')
           [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "database mariadb:11.4@$digest" >> "$lock"
           printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/REVISION"

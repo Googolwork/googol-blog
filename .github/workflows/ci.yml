@@ -47,6 +47,11 @@ jobs:
 
   compose:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: googol-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_URL: http://localhost:18087
+      APP_PORT: '18087'
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
@@ -54,3 +59,10 @@ jobs:
         env:
           DB_PASSWORD: ci-only-database-password
           DB_ROOT_PASSWORD: ci-only-root-password
+      - name: Build the SQLite stack from a clean checkout
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Exercise the first-run wizard and static publication
+        run: docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 admin php < .github/tests/first-run.php
+      - name: Stop isolated test containers
+        if: always()
+        run: docker compose down

@@ -1,5 +1,6 @@
 # Runs on the trusted build host, not on a reader's server.
 require "yaml"
+require "json"
 require "fileutils"
 require "digest"
 
@@ -26,12 +27,21 @@ Dir.mkdir(bundle)
   File.write(File.join(bundle, name), YAML.dump(config))
 end
 %w[REVISION images.lock].each { |f| FileUtils.cp(File.join(refs, f), bundle) }
-%w[VERSION .env.example LICENSE].each { |f| FileUtils.cp(f, bundle) }
+%w[VERSION .env.example LICENSE SECURITY.md CHANGELOG.md THIRD_PARTY_NOTICES.md].each { |f| FileUtils.cp(f, bundle) }
 Dir.mkdir(File.join(bundle, "ops"))
 %w[blogctl.sh vault.sh upgrade.sh distribution.sh inventory.php].each { |f| FileUtils.cp("ops/" + f, File.join(bundle, "ops")) }
 FileUtils.cp("docs/install.md", File.join(bundle, "README.md"))
 Dir.mkdir(File.join(bundle, "docs"))
-%w[recovery.md upgrade.md trial.md content.md].each { |f| FileUtils.cp("docs/" + f, File.join(bundle, "docs")) }
+%w[recovery.md upgrade.md trial.md content.md compatibility.md].each { |f| FileUtils.cp("docs/" + f, File.join(bundle, "docs")) }
+FileUtils.cp_r("docs/licenses", File.join(bundle, "docs"))
+FileUtils.cp("apps/frontend/LICENSE", File.join(bundle, "docs/licenses/astro-paper.txt"))
+composer = JSON.parse(File.read("apps/admin/composer.lock"))
+node = JSON.parse(File.read("apps/frontend/package-lock.json")).fetch("packages")
+dependencies = {
+  "composer" => (composer.fetch("packages") + composer.fetch("packages-dev")).map { |row| row.slice("name", "version", "license") },
+  "npm" => node.reject { |name, _| name.empty? }.map { |name, row| row.slice("version", "license").merge("name" => name.split("node_modules/").last) }
+}
+File.write(File.join(bundle, "dependencies.json"), JSON.pretty_generate(dependencies) + "\n")
 Dir.chdir(target) do
   archive = File.basename(bundle) + ".tar.gz"
   epoch = ENV.fetch("SOURCE_DATE_EPOCH")

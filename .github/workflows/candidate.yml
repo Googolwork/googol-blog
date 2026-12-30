@@ -173,3 +173,47 @@ jobs:
         run: |
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
           bash .github/tests/distribution.sh
+
+  acceptance:
+    needs: bundle
+    name: Media ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [chrome, repeat]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Prepare local media and Google Chrome
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+          if [[ $SUITE == chrome ]]; then
+            google-chrome --version
+            npm install --prefix .runtime/check --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          fi
+      - name: Exercise the release bundle
+        run: bash .github/tests/media.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.suite }}
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/evidence.tsv
+            ${{ runner.temp }}/shots/*.png

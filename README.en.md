@@ -6,12 +6,18 @@ A self-hosted journal and portfolio with a Chinese-language Filament 5 admin, La
 
 [![GOOGOL Blog in dark mode](docs/screenshots/night.webp)](https://googol.work/)
 
-## Quick start
+## V1 release candidate
+
+Download the pre-release tarball and SHA256SUMS from [Releases](https://github.com/Googolwork/googol-blog/releases), not the automatic source archive. If no candidate asset is listed yet, verification is still running. See the [install guide](docs/install.md), [compatibility table](docs/compatibility.md) and [trial worksheet](docs/trial.md). On a fresh Linux amd64 or arm64 host with Compose 2.24+, verify the checksum, unpack, configure a private .env and run `bash ops/blogctl.sh install`. The wizard is at /setup. Never run install on an existing site: use the [staged upgrade guide](docs/upgrade.md) after a verified backup.
+
+The first site is empty. The optional starter journal can be previewed, imported and removed. The dashboard can transfer the five content types as Markdown + JSON + original files; it excludes unpublished content by default. [Backup and restore](docs/recovery.md) are separate from content export and static rollback. See [security reporting](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Build from source
 
 Install Git and Docker with Compose v2. This is a source build, not a prebuilt image.
 
 ```sh
-git clone https://github.com/Googolwork/googol-blog.git
+git clone --branch feature/v1-release https://github.com/Googolwork/googol-blog.git
 cd googol-blog
 cp .env.example .env
 docker compose up -d --build --wait

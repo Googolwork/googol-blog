@@ -13,6 +13,7 @@ services:
       LOG_CHANNEL: stderr
       SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
       BLOG_EXCHANGE: /exchange
+      BLOG_GATE_DIR: /admin-public/.blog-gate
     volumes:
       [
         data:/var/www/html/storage,

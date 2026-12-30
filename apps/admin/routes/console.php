@@ -22,9 +22,23 @@ Schedule::call(function () {
     }
 })->name('blog-clean-stale-uploads')->hourly()->withoutOverlapping();
 Schedule::call(function () {
-    $last = \App\Models\Publication::latest()->value('created_at');
+    $last = \App\Models\Publication::where('operation', 'publish')->latest()->value('created_at');
     if ($last && \App\Models\Content::publiclyVisible()->where('published_at','>',$last)->exists()) app(\App\Services\Publisher::class)->request();
 })->everyMinute();
+
+Schedule::call(function () {
+    $policy = app(\App\Services\ReleasePolicy::class);
+    $report = $policy->inventory();
+    if (empty($report['current']) || $policy->blocked() ||
+        !collect($report['entries'])->contains(fn ($v) => $v['candidate'] || $v['retired'])) {
+        return;
+    }
+    try {
+        app(\App\Services\Publisher::class)->manage('prune');
+    } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        if ($e->getStatusCode() !== 409) throw $e; // Retry on the next idle hour.
+    }
+})->name('blog-prune-releases')->hourly()->withoutOverlapping();
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());

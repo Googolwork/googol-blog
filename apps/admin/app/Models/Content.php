@@ -6,6 +6,12 @@ use Illuminate\Support\Str;
 class Content extends Model {
     protected $guarded = [];
     protected $casts = ['tags'=>'array','media'=>'array','metadata'=>'array','published_at'=>'datetime','featured'=>'boolean'];
+    public function save(array $options = []) {
+        return $this->getConnection()->transaction(fn () => parent::save($options));
+    }
+    public function delete() {
+        return $this->getConnection()->transaction(fn () => parent::delete());
+    }
     protected static function booted(): void {
         static::saving(function (self $item) {
             validator($item->toArray(), [
@@ -28,8 +34,19 @@ class Content extends Model {
             if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $item->slug)) throw \Illuminate\Validation\ValidationException::withMessages(['slug'=>'Use lowercase letters, numbers and hyphens.']);
             if ($item->status === 'published' && !$item->published_at) $item->published_at = now();
         });
-        static::saved(fn () => app(Publisher::class)->request());
-        static::deleted(fn () => app(Publisher::class)->request());
+        static::saved(function (self $item) {
+            $wasPublic = $item->getOriginal('status') === 'published' &&
+                $item->getOriginal('visibility') === 'public' &&
+                $item->getOriginal('published_at')?->isPast();
+            $withdraw = $wasPublic && ($item->editorialState() !== '公开' ||
+                $item->wasChanged(['media','slug','kind']) ||
+                ($item->wasChanged('metadata') && $item->getOriginal('metadata') !== null));
+            $changed = $wasPublic && $item->wasChanged(['title','description','body','tags','metadata']);
+            app(Publisher::class)->request($changed, $withdraw);
+        });
+        static::deleted(function (self $item) {
+            app(Publisher::class)->request(withdraw: $item->editorialState() === '公开');
+        });
     }
     public function editorialState(): string {
         return match (true) {

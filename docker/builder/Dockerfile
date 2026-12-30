@@ -1,4 +1,5 @@
 FROM node:24-bookworm-slim
+RUN command -v flock
 WORKDIR /app
 COPY apps/frontend/package.json apps/frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund

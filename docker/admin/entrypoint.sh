@@ -7,7 +7,9 @@ export APP_KEY="$(cat storage/app/app-key)"
 if [ "$DB_CONNECTION" = "sqlite" ]; then export DB_DATABASE=/var/www/html/storage/database.sqlite; touch "$DB_DATABASE"; fi
 php artisan migrate --force --no-interaction
 php artisan blog:initialize
-mkdir -p /admin-public
+mkdir -p /admin-public/.blog-gate
+touch /exchange/activation.lock
+chown www-data:www-data /admin-public/.blog-gate
 cp -R public/. /admin-public/
 chown -R www-data:www-data storage bootstrap/cache /exchange
 exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/blog.conf

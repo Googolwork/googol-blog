@@ -1,11 +1,10 @@
-import { cp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile, cp } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import sharp from "sharp";
-
-// A long-lived builder must not retain handles or stale image data between releases.
-sharp.cache(false);
+import { placeMedia } from "./media-store.mjs";
+import { activate, activeId, atomicJson, checkPermission, reviewReleases, safeId } from "./releases.mjs";
+export { safeId } from "./releases.mjs";
 
 const sourceRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const defaults = {
@@ -14,20 +13,15 @@ const defaults = {
   releases: process.env.BLOG_RELEASES || path.resolve(sourceRoot, "../../runtime/releases"),
   mediaRoot: process.env.BLOG_MEDIA || path.resolve(sourceRoot, "../admin/storage/app/private"),
 };
-export const safeId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const safeSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const safeMedia = /^media\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|gif|webp|mp4|webm)$/;
 const isImage = name => typeof name === "string" && /^media\/[a-zA-Z0-9_-]+\.(jpe?g|png|gif|webp)$/.test(name);
 const artwork = site => [site.hero_image, site.hero_image_dark, site.guestbook_image].filter(Boolean);
 const kinds = ["article", "project", "diary", "gallery", "video"];
 
-async function atomicJson(file, value) {
-  await writeFile(file + ".tmp", JSON.stringify(value));
-  await rename(file + ".tmp", file);
-}
 
 export function validateSnapshot(snapshot) {
-  if (snapshot.schema_version !== 1 || !safeId.test(snapshot.id) || !Array.isArray(snapshot.contents)) throw new Error("Unsupported snapshot");
+  if (![1, 2].includes(snapshot.schema_version) || !safeId.test(snapshot.id) || !Array.isArray(snapshot.contents)) throw new Error("Unsupported snapshot");
   if (!snapshot.site || typeof snapshot.site.title !== "string" || typeof snapshot.site.author !== "string") throw new Error("Missing site settings");
   const url = new URL(snapshot.site.url);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("Site URL must be an HTTP(S) origin");
@@ -47,7 +41,7 @@ export function validateSnapshot(snapshot) {
   }
 }
 
-export async function exportSnapshot(snapshot, destination = defaults.root, mediaDirectory = defaults.mediaRoot) {
+export async function exportSnapshot(snapshot, destination = defaults.root, mediaDirectory = defaults.mediaRoot, deferMedia = false) {
   validateSnapshot(snapshot);
   const contentDir = path.join(destination, "src/content/published");
   const media = new Set(artwork(snapshot.site));
@@ -82,21 +76,12 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
     await writeFile(path.join(contentDir, item.slug + ".md"), frontmatter);
   }
 
-  for (const name of media) {
-    const base = await realpath(mediaDirectory);
-    const source = await realpath(path.join(base, name));
-    if (!source.startsWith(base + path.sep) || !(await stat(source)).isFile()) throw new Error("Invalid referenced media");
-    const target = path.join(destination, "public", name);
-    await mkdir(path.dirname(target), { recursive: true });
-    await cp(source, target);
-    if (isImage(name) && !artwork(snapshot.site).includes(name)) {
-      await sharp(source, { limitInputPixels: 64000000 })
-        .rotate().resize({ width: 560, height: 560, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 82 }).toFile(path.join(destination, "public/media/previews", path.basename(name) + ".webp"));
-    }
-  }
   await writeFile(path.join(destination, "src/data/site-settings.json"), JSON.stringify(snapshot.site, null, 2));
   await writeFile(path.join(destination, "src/data/collections.json"), JSON.stringify(publicContents, null, 2));
+
+  const plan = [...media].map(name => ({ name, preview: isImage(name) && !artwork(snapshot.site).includes(name) }));
+  if (!deferMedia) await placeMedia(plan, mediaDirectory, path.join(destination, "public"));
+  return plan;
 }
 
 export async function runBuild(root) {
@@ -115,71 +100,115 @@ export async function runBuild(root) {
   });
 }
 
-export async function activateRelease(releases, id) {
-  if (!safeId.test(id)) throw new Error("Invalid release ID");
-  await stat(path.join(releases, id, "index.html"));
-  await rm(path.join(releases, "current.next"), { force: true });
-  await symlink(process.platform === "win32" ? path.join(releases, id) : id, path.join(releases, "current.next"), process.platform === "win32" ? "junction" : "dir");
-  if (process.platform === "win32") {
-    await rm(path.join(releases, "current"), { recursive: true, force: true });
+async function publish({ root, mediaRoot, releases, exchange, build }, snapshot) {
+  const { id, scope, generation } = snapshot;
+  // A retried job may already have committed its pointer before losing power.
+  if (await activeId(releases) === id) return "Recovered already active release";
+  await checkPermission(exchange, snapshot);
+  const final = path.join(releases, id);
+  const exists = await stat(final).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+  if (exists) {
+    await activate(exchange, releases, snapshot, id);
+    return "Recovered staged release";
   }
-  await rename(path.join(releases, "current.next"), path.join(releases, "current"));
+  const plan = await exportSnapshot(snapshot, root, mediaRoot, true);
+  const log = await build(root);
+  const staged = path.join(releases, id + ".staging");
+  await rm(staged, { recursive: true, force: true });
+  try {
+    await cp(path.join(root, "dist"), staged, { recursive: true });
+    const files = await placeMedia(plan, mediaRoot, staged, releases);
+    await atomicJson(path.join(staged, "release.json"), {
+      version: 2, id, scope, generation, created_at: new Date().toISOString(), files,
+      contents: snapshot.contents.map(({ kind, slug }) => ({ kind, slug })),
+    });
+    await rename(staged, final);
+    await activate(exchange, releases, snapshot, id);
+    return String(log).slice(-10000);
+  } finally {
+    await rm(staged, { recursive: true, force: true });
+  }
+}
+
+async function refresh(exchange, releases) {
+  try {
+    return await reviewReleases(exchange, releases);
+  } catch (error) {
+    // An index error must not relabel an already switched version as a failed build.
+    console.error("Release inventory failed:", error.message);
+  }
 }
 
 export async function tick(options = {}) {
-  const { root, exchange, releases, mediaRoot, build = runBuild } = { ...defaults, ...options };
-  for (const directory of [path.join(exchange, "requests"), path.join(exchange, "results"), releases]) await mkdir(directory, { recursive: true });
+  const env = { ...defaults, build: runBuild, ...options };
+  const { exchange, releases } = env;
+  const requests = path.join(exchange, "requests");
+  for (const directory of [requests, path.join(exchange, "results"), releases]) await mkdir(directory, { recursive: true });
   await writeFile(path.join(exchange, "builder-heartbeat"), String(Date.now()));
-  const files = (await readdir(path.join(exchange, "requests"))).filter(file => file.endsWith(".json") && safeId.test(file.slice(0, -5)));
+  const files = (await readdir(requests)).filter(file => file.endsWith(".json") && safeId.test(file.slice(0, -5)));
   if (!files.length) return false;
-  const ordered = await Promise.all(files.map(async file => ({ file, mtime: (await stat(path.join(exchange, "requests", file))).mtimeMs })));
+  const ordered = await Promise.all(files.map(async file => ({ file, mtime: (await stat(path.join(requests, file))).mtimeMs })));
   ordered.sort((a, b) => a.mtime - b.mtime);
   const file = ordered[0].file, id = file.slice(0, -5);
-  const processing = path.join(exchange, "requests", id + ".processing");
-  await rename(path.join(exchange, "requests", file), processing);
+  const processing = path.join(requests, id + ".processing");
   const result = path.join(exchange, "results", file);
+  await rename(path.join(requests, file), processing);
   await atomicJson(result, { status: "building", message: "Generating static pages." });
+  let outcome;
   try {
     const snapshot = JSON.parse(await readFile(processing, "utf8"));
     if (snapshot.id !== id) throw new Error("Request ID mismatch");
     if (snapshot.operation === "rollback") {
-      if (!safeId.test(snapshot.target)) throw new Error("Invalid rollback target");
-      await stat(path.join(releases, snapshot.target, "release.json"));
-      await activateRelease(releases, snapshot.target);
-      await atomicJson(result, { status: "published", release_id: snapshot.target, message: `Rolled back to ${snapshot.target}` });
+      await activate(exchange, releases, snapshot, snapshot.target);
+      outcome = { status: "published", release_id: snapshot.target, message: "Restored an authorized release" };
+    } else if (["pin", "unpin", "prune", "preview"].includes(snapshot.operation)) {
+      await reviewReleases(exchange, releases, { action: snapshot.operation, target: snapshot.target });
+      outcome = { status: "completed", message: "Release operation: " + snapshot.operation };
+    } else if (!snapshot.operation) {
+      const message = await publish(env, snapshot);
+      outcome = { status: "published", release_id: id, message };
     } else {
-      await exportSnapshot(snapshot, root, mediaRoot);
-      const log = await build(root);
-      for (const required of ["index.html", "pagefind/pagefind.js", "sitemap-index.xml"]) await stat(path.join(root, "dist", required));
-      const staged = path.join(releases, id + ".staging");
-      await rm(staged, { recursive: true, force: true });
-      await cp(path.join(root, "dist"), staged, { recursive: true });
-      await writeFile(path.join(staged, "release.json"), JSON.stringify({ id, created_at: new Date().toISOString() }));
-      await rm(path.join(releases, id), { recursive: true, force: true });
-      await rename(staged, path.join(releases, id));
-      await activateRelease(releases, id);
-      await atomicJson(result, { status: "published", release_id: id, message: String(log).slice(-10000) });
+      throw new Error("Unsupported release operation");
     }
   } catch (error) {
-    await atomicJson(result, { status: "failed", message: String(error.stack || error).slice(-12000) });
-  } finally {
-    await rm(processing, { force: true });
+    outcome = { status: "failed", message: String(error.stack || error).slice(-12000) };
   }
+  await refresh(exchange, releases);
+  await atomicJson(result, outcome);
+  await rm(processing, { force: true });
   return true;
 }
 
 export async function recoverRequests(exchange = defaults.exchange) {
-  await mkdir(path.join(exchange, "requests"), { recursive: true });
-  for (const file of await readdir(path.join(exchange, "requests"))) {
-    if (file.endsWith(".processing") && safeId.test(file.slice(0, -11))) await rename(path.join(exchange, "requests", file), path.join(exchange, "requests", file.slice(0, -11) + ".json"));
+  const root = path.join(exchange, "requests");
+  await mkdir(root, { recursive: true });
+  for (const file of await readdir(root)) {
+    if (!file.endsWith(".processing") || !safeId.test(file.slice(0, -11))) continue;
+    const request = file.slice(0, -11) + ".json";
+    const result = await readFile(path.join(exchange, "results", request), "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (result && ["completed", "published", "failed"].includes(JSON.parse(result).status)) {
+      await rm(path.join(root, file));
+    } else {
+      await rename(path.join(root, file), path.join(root, request));
+    }
   }
 }
 
 if (process.argv.includes("--once")) await tick();
 if (process.argv.includes("--watch")) {
   await recoverRequests();
+  await mkdir(defaults.releases, {recursive: true});
+  await refresh(defaults.exchange, defaults.releases);
   for (;;) {
-    try { await tick(); } catch (error) { process.stderr.write(String(error.stack || error) + "\n"); }
+    try { await tick(); } catch (error) {
+      process.stderr.write(String(error.stack || error) + "\n");
+      await recoverRequests();
+    }
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
 }

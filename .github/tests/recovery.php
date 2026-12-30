@@ -34,6 +34,8 @@ if ($mode === 'seed') {
     $image = imagecreatetruecolor(300, 150);
     imagefill($image, 0, 0, imagecolorallocate($image, 41, 96, 185));
     imagepng($image, $disk->path('media/test.png'));
+    imagefill($image, 0, 0, imagecolorallocate($image, 104, 31, 11));
+    imagepng($image, $disk->path('media/exclusive.png'));
     $disk->put('media/private.png', random_bytes(1024));
     MediaAsset::create(['title' => 'Cover', 'path' => 'media/test.png']);
     GuestbookEntry::create(['name' => 'Reader', 'body' => 'CI moderation sample', 'status' => 'pending']);
@@ -45,7 +47,7 @@ if ($mode === 'seed') {
                 'visibility' => $i === 5 ? 'private' : 'public',
                 'status' => $i >= 10 ? 'draft' : 'published',
                 'published_at' => $i === 6 ? now()->addWeek() : now()->subDay(),
-                'media' => [$i === 5 ? 'media/private.png' : 'media/test.png'],
+                'media' => $i === 0 ? ['media/test.png','media/exclusive.png'] : [$i === 5 ? 'media/private.png' : 'media/test.png'],
                 'metadata' => $kind === 'video' ? ['bilibili_url'=>'https://www.bilibili.com/video/BV1vBUBzrERT/'] : [],
             ]);
         }
@@ -82,10 +84,10 @@ ensure($mode === 'verify' && hash_equals(getenv('EXPECTED_DIGEST'), $hash), 'Res
 ensure(Auth::attempt(['email' => 'owner@example.test','password' => $password]), 'Restored authentication failed');
 ensure(Content::count() === 100 && Content::publiclyVisible()->count() === 8, 'Wrong public/private counts');
 $http = new Client(['base_uri'=>'http://gateway/', 'timeout'=>10, 'http_errors'=>false, 'allow_redirects'=>false]);
-foreach (['/', '/admin/login', '/posts/fixture-0/', '/media/test.png', '/rss.xml', '/pagefind/pagefind.js'] as $uri) {
+foreach (['/', '/admin/login', '/posts/fixture-0/', '/media/test.png', '/media/exclusive.png', '/rss.xml', '/pagefind/pagefind.js'] as $uri) {
     ensure($http->get($uri)->getStatusCode() === 200, 'Missing restored resource: '.$uri);
 }
-foreach (['/setup','/posts/fixture-5/', '/diary/fixture-6/', '/posts/fixture-10/', '/media/private.png', '/media/archive-fixture.bin'] as $uri) {
+foreach (['/setup','/posts/fixture-5/', '/diary/fixture-6/', '/posts/fixture-10/', '/media/private.png', '/media/archive-fixture.bin', '/release.json'] as $uri) {
     ensure($http->get($uri)->getStatusCode() === 404, 'Unexpectedly public: '.$uri);
 }
 ensure(GuestbookEntry::where('status', 'pending')->count() === 1, 'Moderation state was lost');
@@ -98,3 +100,32 @@ do {
 } while (!$published && time() < $deadline);
 ensure($published, 'Failed to republish after recovery');
 echo "Restored all rows and original bytes, authentication, privacy and republication OK.\n";
+
+$policy = app(\App\Services\ReleasePolicy::class);
+$target = $policy->inventory()['current'];
+Content::where('slug','fixture-0')->firstOrFail()->update(['visibility'=>'private']);
+ensure($policy->blocked(), 'Withdrawal was not guarded');
+foreach (['/posts/fixture-0/', '/media/exclusive.png','/rss.xml','/pagefind/pagefind.js'] as $uri) {
+    ensure($http->get($uri)->getStatusCode() === 503, 'Gateway not closed during withdrawal: '.$uri);
+}
+app(Publisher::class)->tick();
+$deadline = time() + 240;
+while ($http->get('/')->getStatusCode() === 503 && time() < $deadline) {
+    sleep(3);
+    app(Publisher::class)->tick();
+}
+foreach (['/posts/fixture-0/', '/media/exclusive.png','/media/previews/exclusive.png.webp'] as $uri) {
+    ensure($http->get($uri)->getStatusCode() === 404, 'Exclusive information survived withdrawal: '.$uri);
+}
+foreach (['/', '/media/test.png','/media/previews/test.png.webp','/rss.xml','/sitemap-0.xml','/pagefind/pagefind.js'] as $uri) {
+    $response = $http->get($uri);
+    ensure($response->getStatusCode() === 200 && !str_contains((string)$response->getBody(), 'fixture-0'), 'Bad shared file or index: '.$uri);
+}
+try {
+    app(Publisher::class)->rollback($target);
+    throw new RuntimeException('Invalid rollback was accepted');
+} catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+    ensure($e->getStatusCode() === 422, 'Unexpected refusal');
+}
+ensure($disk->exists('media/exclusive.png'), 'Private original was removed');
+echo "Origin gate, exclusive files, shared images, indexes and rollback policy OK.\n";

@@ -19,4 +19,5 @@ auth.json
 *.pem
 *.key
 *.tgz
+*.tar.gz
 .DS_Store

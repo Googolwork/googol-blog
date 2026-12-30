@@ -10,7 +10,7 @@ GOOGOL Blog is an installable personal publishing system built from AstroPaper, 
 - A first-run browser wizard creates the site and the first administrator. There is no default password.
 - Only public, published content is exported. Private diaries never enter the static build.
 - Publishing is atomic: a successful build creates a new release and switches `current`; a failed build leaves the previous release serving.
-- Linux `amd64` and `arm64` Docker images through the same Compose setup.
+- Docker Compose source builds. The demo is verified on Linux `amd64`; ARM64 validation and prebuilt multi-architecture images remain release tasks.
 
 ## Quick start
 
@@ -61,6 +61,14 @@ php artisan test
 ```
 
 The frontend builder reads publication requests from `BLOG_EXCHANGE` and writes a successful static release to `BLOG_RELEASES`. The admin writes the private media path through `BLOG_MEDIA` and never exposes it directly.
+
+Run maintenance commands as the application user so publication locks remain writable by the scheduler:
+
+```sh
+docker compose exec --user www-data admin php artisan blog:tick
+```
+
+The persistent application key is stored inside the private data volume. Do not delete it during upgrades, or sessions and encrypted application data will become unreadable.
 
 ## License
 

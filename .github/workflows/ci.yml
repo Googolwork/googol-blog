@@ -56,7 +56,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       APP_URL: http://localhost:18087
       APP_PORT: '18087'
@@ -81,6 +81,11 @@ jobs:
             trap 'docker compose down' EXIT
             docker compose up -d --build --wait --wait-timeout 180
             docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e EXPECTED_DATABASE="$db" admin php < .github/tests/first-run.php
+            if [[ $(dpkg --print-architecture) == amd64 ]]; then
+              LARGE_FIXTURE=1 bash .github/tests/recovery.sh
+            else
+              bash .github/tests/recovery.sh
+            fi
             docker compose down
             trap - EXIT
             echo "::endgroup::"

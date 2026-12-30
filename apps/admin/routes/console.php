@@ -4,6 +4,8 @@ use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 Schedule::command('blog:tick')->everyTenSeconds()->withoutOverlapping();
+Schedule::call(fn () => app(\App\Services\VersionStatus::class)->refresh())
+    ->name('blog-stable-release')->daily()->withoutOverlapping();
 Schedule::call(function () {
     $root = \Illuminate\Support\Facades\Storage::disk('local')->path('transfers');
     foreach (glob($root.'/*') ?: [] as $file) {

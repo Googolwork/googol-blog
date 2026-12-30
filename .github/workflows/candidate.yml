@@ -106,3 +106,70 @@ jobs:
             ${{ runner.temp }}/images.lock
             ${{ runner.temp }}/REVISION
           retention-days: 30
+
+  bundle:
+    needs: index
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-lock
+          path: ${{ runner.temp }}/refs
+      - name: Assemble redistributable files only
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          mkdir "$RUNNER_TEMP/out"
+          ruby ops/make-release.rb "$RUNNER_TEMP/refs" "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out"
+          sha256sum -c SHA256SUMS
+          tar -tzf googol-blog-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: |
+            ${{ runner.temp }}/out/*.tar.gz
+            ${{ runner.temp }}/out/SHA256SUMS
+          retention-days: 90
+
+  distribution:
+    needs: bundle
+    name: Package ${{ matrix.arch }} / ${{ matrix.db }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        db: [sqlite, mariadb]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 06132cad7e7ad5aedc10d3c8b42f9f1192368da1
+          path: .runtime/previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Test anonymous install, rollback and upgrade with data
+        env:
+          DB_VARIANT: ${{ matrix.db }}
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          bash .github/tests/distribution.sh

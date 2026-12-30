@@ -3,11 +3,20 @@
 set -Eeuo pipefail
 umask 077
 BASE=$(cd -- "$(dirname -- "$0")" && pwd)
-VERSION=$(<"$BASE/../VERSION")
+DIST=$(realpath "$BASE/..")
+TARGET_VERSION=$(<"$DIST/VERSION")
+if [[ -f VERSION ]]; then
+    VERSION=$(<VERSION)
+elif [[ -f apps/admin/app/Services/Publisher.php && $(sha256sum <apps/admin/app/Services/Publisher.php | cut -d' ' -f1) == 808d7375206165bc291680b5c081bfc6ef159681a4f72dfcc09c377b2353b8b3 ]]; then
+    VERSION=git-06132ca
+else
+    printf 'Use a supported deployment directory, not a different working directory.\n' >&2
+    exit 1
+fi
 dc() { docker compose "$@"; }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 require_tools() {
-    for bin in docker tar gzip sha256sum flock realpath; do
+    for bin in docker tar gzip sha256sum flock realpath awk; do
         command -v "$bin" >/dev/null || fail "Required: $bin"
     done
     dc config --quiet
@@ -40,6 +49,7 @@ restart_source() {
     fi
     if ((maintenance)); then
         admin php artisan up || return 1
+        if running gateway; then dc exec -T gateway nginx -s reload || return 1; fi
         maintenance=0
     fi
 }
@@ -85,6 +95,7 @@ freeze() {
 # is never passed to sha256sum as a list of arbitrary paths.
 checksums() {
     local names=(format version driver storage.tgz)
+    if [[ -f $1/project ]]; then names+=(project); fi
     if [[ $engine == mariadb ]]; then names+=(database.sql.gz); fi
     (cd -- "$1" && sha256sum -- "${names[@]}")
 }
@@ -106,6 +117,7 @@ backup() {
     printf '%s\n' googol-blog-1 >"$out/format"
     printf '%s\n' "$VERSION" >"$out/version"
     printf '%s\n' "$engine" >"$out/driver"
+    printf '%s\n' "$project" >"$out/project"
     freeze
     local files=(app/app-key app/private/media)
     if [[ $engine == sqlite ]]; then
@@ -125,6 +137,7 @@ backup() {
     checksums "$out" >"$out/SHA256SUMS"
     verify "$out"
     date -u '+%FT%TZ' >"$out/COMPLETE"
+    once php -r 'file_put_contents("storage/app/last-backup",gmdate("c").PHP_EOL);'
     printf 'Verified %s backup: %s\n' "$engine" "$out"
 }
 check_target() {
@@ -153,22 +166,28 @@ check_target() {
         }
     ' "$project" "$engine" || fail 'Use the supplied Compose layout, fresh volumes and matching images'
 }
-restore() {
-    local dir=$1
-    [[ -n ${COMPOSE_PROJECT_NAME:-} && $project == "$COMPOSE_PROJECT_NAME" ]] || fail 'Set COMPOSE_PROJECT_NAME to a NEW project'
-    verify "$dir"
-    [[ -f $dir/COMPLETE ]] || fail 'Incomplete backup'
+fresh_target() {
     [[ -z $(dc ps -aq) && -z $(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]] ||
         fail 'Restore refuses existing projects or volumes'
     # Use only the stock named-volume layout; never write through external mounts.
     [[ -z $(docker volume ls -q --filter "name=^${project}_") ]] || fail 'Volume name already in use'
     check_target
+}
+restore() {
+    local dir=$1 mode=${2:-restore}
+    [[ -n ${COMPOSE_PROJECT_NAME:-} && $project == "$COMPOSE_PROJECT_NAME" ]] || fail 'Set COMPOSE_PROJECT_NAME to a NEW project'
+    verify "$dir"
+    [[ -f $dir/COMPLETE ]] || fail 'Incomplete backup'
+    fresh_target
     once sh -ec 'cd storage; test ! -e app/app-key; test ! -e database.sqlite; test ! -e app/private/media'
     once tar --no-same-owner --no-same-permissions -xzf - -C storage <"$dir/storage.tgz"
     if [[ $engine == mariadb ]]; then
         dc up -d --wait --wait-timeout 180 database
         [[ -z $(database mariadb -N -e 'SHOW TABLES') ]] || fail 'Expected an empty database'
         gzip -dc "$dir/database.sql.gz" | database mariadb
+    fi
+    if [[ $mode == upgrade ]]; then
+        once sh -ec 'touch storage/app/upgrade-hold && php artisan migrate --force --no-interaction'
     fi
     once php -r '
         if (!is_file("storage/app/app-key")) exit(1);
@@ -182,6 +201,7 @@ restore() {
     '
     dc up -d --no-build --wait --wait-timeout 180
     wait_site
+    admin php -r 'file_put_contents("storage/app/last-backup",$argv[1]);' "$(<"$dir/COMPLETE")"
     printf 'Restored %s into %s. Check the public origin before routing visitors.\n' "$engine" "$project"
 }
 wait_site() {
@@ -193,13 +213,22 @@ wait_site() {
     done
     admin php artisan blog:health
 }
+source "$BASE/distribution.sh"
+source "$BASE/upgrade.sh"
 require_tools
 project_lock
 case "${1:-}" in
+    check|install)
+        [[ $DIST == "$(pwd -P)" ]] || fail 'Run this command from the release directory'
+        distribution "$1" ;;
+    upgrade|abort-upgrade|finish-upgrade)
+        shift_action=$1
+        shift
+        upgrade_flow "$shift_action" "$@" ;;
     token)
         admin php -r 'if (!is_file("storage/app/setup-token")) {fwrite(STDERR, "Setup is closed.\n"); exit(1);} echo trim(file_get_contents("storage/app/setup-token")).PHP_EOL;' ;;
     backup|restore|verify)
         [[ $# == 2 && -n $2 ]] || fail 'Specify a private host directory'
         "$1" "$(realpath -m -- "$2")" ;;
-    *) fail 'Usage: bash ops/blogctl.sh token | backup|verify|restore DIRECTORY' ;;
+    *) fail 'Usage: bash ops/blogctl.sh check|install|token | backup|verify|restore DIR | upgrade DAILY PRE_UPGRADE | abort-upgrade|finish-upgrade PRE_UPGRADE' ;;
 esac

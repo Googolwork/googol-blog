@@ -1,0 +1,40 @@
+# Runs on the trusted build host, not on a reader's server.
+require "yaml"
+require "fileutils"
+require "digest"
+
+refs = File.expand_path(ARGV.fetch(0))
+target = File.expand_path(ARGV.fetch(1))
+version = File.read("VERSION").strip
+abort "Not a candidate" unless version.match?(/\A1\.0\.0-(beta|rc)\.[1-9]\d*\z/)
+revision = File.read(File.join(refs, "REVISION")).strip
+abort "Revision mismatch" unless revision == ENV.fetch("GITHUB_SHA")
+images = File.readlines(File.join(refs, "images.lock"), chomp: true).map(&:split).to_h
+abort "Wrong service list" unless images.keys.sort == %w[admin builder database gateway]
+
+bundle = File.join(target, "googol-blog-" + version)
+Dir.mkdir(bundle)
+%w[compose.yaml compose.mariadb.yaml].each do |name|
+  config = YAML.safe_load(File.read(name))
+  config.fetch("services").each do |service, spec|
+    next unless spec.delete("build") || spec["image"]
+    ref = images.fetch(service)
+    expected = service == "database" ? "mariadb:11.4" : "ghcr.io/googolwork/googol-blog-#{service}"
+    abort "Unpinned reference" unless ref.match?(/\A#{Regexp.escape(expected)}@sha256:[0-9a-f]{64}\z/)
+    spec["image"] = ref
+  end
+  File.write(File.join(bundle, name), YAML.dump(config))
+end
+%w[REVISION images.lock].each { |f| FileUtils.cp(File.join(refs, f), bundle) }
+%w[VERSION .env.example LICENSE].each { |f| FileUtils.cp(f, bundle) }
+Dir.mkdir(File.join(bundle, "ops"))
+%w[blogctl.sh vault.sh upgrade.sh distribution.sh inventory.php].each { |f| FileUtils.cp("ops/" + f, File.join(bundle, "ops")) }
+FileUtils.cp("docs/install.md", File.join(bundle, "README.md"))
+Dir.mkdir(File.join(bundle, "docs"))
+%w[recovery.md upgrade.md trial.md content.md].each { |f| FileUtils.cp("docs/" + f, File.join(bundle, "docs")) }
+Dir.chdir(target) do
+  archive = File.basename(bundle) + ".tar.gz"
+  epoch = ENV.fetch("SOURCE_DATE_EPOCH")
+  system("tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@#{epoch}", "-czf", archive, File.basename(bundle), exception: true)
+  File.write("SHA256SUMS", Digest::SHA256.file(archive).hexdigest + "  " + archive + "\n")
+end

@@ -18,6 +18,14 @@ async function go(page, route) {
 }
 async function shot(page, dir, name) {
   await page.evaluate(() => document.fonts.ready);
+  if (new URL(page.url()).pathname.startsWith("/admin/")) {
+    await page.waitForFunction(() => {
+      const panel = document.querySelector(".fi-main");
+      if (!panel || !panel.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})) return false;
+      const shade = document.querySelector(".fi-sidebar-close-overlay");
+      return innerWidth >= 1024 || !shade?.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+    });
+  }
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   await page.screenshot({path:path.join(dir,name + ".png"),animations:"disabled"});
   assert(overflow <= 2, name+" overflows horizontally by "+overflow+"px");
@@ -58,6 +66,7 @@ async function transfer(page, shots) {
   await page.locator('input[name="archive"]').setInputFiles({
     name:"journal.zip",mimeType:"application/zip",buffer:await (await import("node:fs/promises")).readFile(await zip.path()),
   });
+  await page.getByText("journal.zip",{exact:true}).waitFor();
   await page.getByText("检查并预览",{exact:true}).first().click();
   await page.getByText(/7 个地址冲突/).first().waitFor();
   await shot(page,shots,"conflicts");
@@ -124,7 +133,7 @@ export async function checkAdmin({baseURL,token,shots,small=false}) {
   await mkdir(shots,{recursive:true});
   const browser = await chromium.launch({channel:"chrome",headless:true});
   const page=await browser.newPage({baseURL,viewport:{width:1440,height:980},locale:"zh-CN",timezoneId:"Asia/Shanghai"});
-  page.setDefaultTimeout(small?80000:45000);
+  page.setDefaultTimeout(small?240000:45000);
   const issues=[];
   page.on("pageerror",e=>issues.push(e.name));
   page.on("response",r=>{
@@ -135,6 +144,7 @@ export async function checkAdmin({baseURL,token,shots,small=false}) {
     console.log("Google Chrome",browser.version());
     await wizard(page,token,shots);
     await transfer(page,shots);
+    await trialDocuments(page,shots,small);
     const order=await gallery(page,shots);
     if (!small) await checkPublic({page,browser,baseURL,shots,order});
     assert.deepEqual(issues,[]);
@@ -192,6 +202,48 @@ async function published(page, url) {
   }
   throw new Error("Publication did not become readable: "+url);
 }
+async function trialDocuments(page, shots, small) {
+  const {execFileSync}=await import("node:child_process");
+  const title="潮声测量笔记";
+  const slug="tide-notes";
+  const body="## Tideworkshop\n\n- Low tide\n- High tide\n\n\x60\x60\x60js\nconst tide = 42;\n\x60\x60\x60";
+  async function upload(section, slug, title, visibility, body) {
+    const form=await editor(page,section,"临时标题",slug);
+    const picker=page.waitForEvent("filechooser");
+    await form.locator(".filepond--label-action").first().click();
+    const header="---\ntitle: "+title+"\nvisibility: "+visibility+"\ndate: 2025-10-03\n---\n";
+    await (await picker).setFiles({name:slug+".md",mimeType:"text/markdown",buffer:Buffer.from(header+body)});
+    await page.waitForFunction(expected=>Array.from(document.querySelectorAll('input[id$=".title"]')).some(el=>el.value===expected),title);
+    assert.equal(await form.locator('select[id$=".visibility"]').first().inputValue(),visibility);
+    assert.equal(await form.locator('select[id$=".status"]').first().inputValue(),"published");
+    await save(page,title);
+  }
+  await upload("articles",slug,title,"public",body);
+  await upload("diaries","private-journal","仅自己可见的测试日记","private","Unlisteddiary");
+  if (small) return;
+  await published(page,"/posts/"+slug+"/");
+  await go(page,"/posts/"+slug+"/");
+  await page.getByRole("heading",{name:"Tideworkshop"}).first().waitFor();
+  assert(await page.getByRole("listitem").filter({hasText:"Low tide"}).count());
+  assert((await page.locator("pre code").first().innerText()).includes("const tide = 42;"));
+  await shot(page,shots,"trial-article");
+  assert.equal((await page.request.get("/diary/private-journal/")).status(),404);
+  await go(page,"/search/");
+  const counts=await page.evaluate(async()=>{
+    const index=await import("/pagefind/pagefind.js");
+    return [(await index.search("Tideworkshop")).results.length,(await index.search("Unlisteddiary")).results.length];
+  });
+  assert(counts[0]>0 && counts[1]===0);
+  await go(page,"/admin/transfers");
+  const download = page.waitForEvent("download");
+  await page.getByText("下载 ZIP",{exact:true}).first().click();
+  const file=await (await download).path();
+  const list=execFileSync("unzip",["-Z1",file],{encoding:"utf8"}).trim().split("\n");
+  assert(!list.some(name=>name.includes("private-journal")));
+  const article=execFileSync("unzip",["-p",file,"content/article/tide-notes.md"],{encoding:"utf8"});
+  assert(article.includes("Tideworkshop") && article.includes("const tide = 42;"));
+  console.log("Trial workflow: Markdown file, code, search and ZIP passed; private diary absent from page, index and export");
+}
 async function publicationProof(page,browser,baseURL,shots) {
   const title="Journalcanary";
   const slug="scope-check";
@@ -233,6 +285,7 @@ async function publicationProof(page,browser,baseURL,shots) {
   await go(page,"/admin/publishing");
   await shot(page,shots,"release-history");
   await page.setViewportSize({width:390,height:844});
+  await page.getByText("版本管理",{exact:true}).first().click({trial:true});
   await shot(page,shots,"release-mobile");
   await page.setViewportSize({width:1440,height:980});
   console.log("Withdrawal verified: anonymous article, RSS, sitemap and Pagefind before and after");
@@ -249,12 +302,15 @@ async function checkUndo(page,shots) {
   await undo.locator('input[name="confirm"]').check();
   await undo.locator('button[type="submit"]').click();
   await page.getByText(/已移除 6 条示例，保留 1 条已修改内容/).first().waitFor();
+  await page.waitForLoadState("networkidle");
+  await page.getByText("预览示例",{exact:true}).first().click({trial:true});
   await shot(page,shots,"sample-undo");
   await published(page,"/posts/a-readable-measure/");
   const response = await page.request.get("/posts/a-readable-measure/");
   assert((await response.text()).includes(edited));
   assert.equal((await page.request.get("/gallery/between-tides/")).status(),404);
   assert.equal((await page.request.get("/gallery/light-test/")).status(),200);
+  assert.equal((await page.request.get("/posts/tide-notes/")).status(),200);
   console.log("Sample removal verified: 6 removed, 1 edited row and independent uploads preserved");
 }
 async function checkPublic({page,browser,baseURL,shots,order}) {

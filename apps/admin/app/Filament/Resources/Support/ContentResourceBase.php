@@ -19,12 +19,18 @@ abstract class ContentResourceBase extends Resource {
             TextInput::make('title')->label('标题')->required()->maxLength(180),
             TextInput::make('slug')->label('地址')->helperText('仅小写字母、数字和连字符')->maxLength(180),
             Textarea::make('description')->label('摘要')->rows(3)->maxLength(500)->columnSpanFull(),
-            FileUpload::make('markdown_import')->label('一键上传 Markdown')->helperText('上传后自动读取 front matter；没有 front matter 时使用 H1、首段和当天日期。')->acceptedFileTypes(['text/markdown','text/plain'])->maxSize(2048)->disk('local')->directory('imports')->dehydrated(false)->visible(fn()=>in_array(static::contentKind(),['article','project','diary'],true))->afterStateUpdated(function ($state, $set) {
+            FileUpload::make('markdown_import')->label('一键上传 Markdown')->helperText('导入后请核对标题、发布时间和可见性，再保存。')->acceptedFileTypes(['text/markdown','text/plain'])->maxSize(2048)->disk('local')->directory('imports')->dehydrated(false)->visible(fn()=>in_array(static::contentKind(),['article','project','diary'],true))->afterStateUpdated(function ($state, $set, FileUpload $component) {
                 if (!$state) return;
                 $path = is_string($state) ? Storage::disk('local')->path($state) : $state->getRealPath();
                 if (!$path || !is_file($path)) return;
-                $data = app(MarkdownImporter::class)->parse(file_get_contents($path));
+                try {
+                    $data = app(MarkdownImporter::class)->parse(file_get_contents($path), \App\Models\Setting::site()['timezone']);
+                } catch (\InvalidArgumentException $error) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([$component->getStatePath()=>$error->getMessage()]);
+                }
                 $set('title', $data['title']); $set('description', $data['description']); $set('body', $data['body']); $set('published_at', $data['published_at']); $set('status', $data['status']);
+                // A document may restrict visibility, never make an existing private entry public.
+                if ($data['visibility'] === 'private') $set('visibility', 'private');
                 if (is_string($state)) Storage::disk('local')->delete($state);
             })->columnSpanFull(),
             MarkdownEditor::make('body')->label('正文 / Markdown')->disableToolbarButtons(['attachFiles'])->columnSpanFull(),

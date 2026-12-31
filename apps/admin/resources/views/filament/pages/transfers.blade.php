@@ -10,8 +10,12 @@
         .transfer-form input[type=checkbox], .transfer-form input[type=radio] { accent-color:var(--primary-600); flex:none; }
         .transfer-grid { display:grid; gap:1.5rem; grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr)); }
         .transfer-actions { display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; }
-        .transfer-form input[type=file] { width:100%; min-width:0; font-size:.9rem; }
-        .transfer-form input::file-selector-button { padding:.45rem .75rem; border:1px solid #8886; border-radius:6px; cursor:pointer; margin-right:.65rem; }
+        .transfer-form .transfer-picker { position:relative; min-width:0; align-items:center; cursor:pointer; }
+        .transfer-picker input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+        .transfer-picker strong { flex:none; padding:.45rem .75rem; border:1px solid #8886; border-radius:6px; font-weight:500; }
+        .transfer-picker:hover strong { border-color:currentColor; }
+        .transfer-picker:focus-within strong { outline:2px solid var(--primary-600); outline-offset:2px; }
+        .transfer-picker span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
         .transfer-report { display:grid; gap:.45rem; overflow-wrap:anywhere; font-size:.9rem; }
     </style>
     @if(session('transfer_ok') || session('transfer_error') || $errors->any())
@@ -90,7 +94,12 @@
             <x-slot name="description">GOOGOL Blog ZIP · 最多 512 MiB · 预览保留 30 分钟</x-slot>
             <form class="transfer-form" method="post" enctype="multipart/form-data" action="{{ route('transfers.preview') }}">
                 @csrf
-                <input type="file" name="archive" required aria-label="选择内容包" accept=".zip,application/zip">
+                <label class="transfer-picker" x-data="{filename: ''}">
+                    <input type="file" name="archive" required aria-label="选择内容包" accept=".zip,application/zip"
+                           x-on:change="filename = $event.target.files[0]?.name || ''">
+                    <strong>选择 ZIP</strong>
+                    <span aria-live="polite" x-text="filename || '未选择文件'" x-bind:title="filename">未选择文件</span>
+                </label>
                 <div><x-filament::button type="submit" icon="heroicon-o-document-magnifying-glass" color="gray">检查并预览</x-filament::button></div>
             </form>
         </x-filament::section>

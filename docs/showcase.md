@@ -1,6 +1,6 @@
 # GOOGOL Blog · 页面图册
 
-[返回仓库首页](../README.md) · [打开演示站](https://googol.work/) · [播放 24 秒导览](https://googol.work/videos/studio-tour/)
+[返回仓库首页](../README.md) · [打开演示站](https://googol.work/) · [播放 24 秒导览](https://googol.work/videos/studio-tour/) · [候选版后台图解](v1-preview.md#从示例到自己的文章)
 
 [写作与检索](#写作与检索) · [项目与工具](#项目与工具) · [日记与影像](#日记与影像) · [手机浏览](#手机浏览) · [管理后台](#管理后台)
 
@@ -101,4 +101,6 @@
 | :--- | :--- |
 | [![媒体预览与筛选](screenshots/admin-media.webp)](screenshots/admin-media.webp) | [![站点设置](screenshots/admin-site-settings.webp)](screenshots/admin-site-settings.webp) |
 
-[回到顶部](#googol-blog--页面图册) · [安装和使用](../README.md#本地安装)
+想看新版的示例导入、视频续传、发布历史与备份状态？打开[候选版试装手册](v1-preview.md)，查看独立测试环境中的界面和实测结果。
+
+[回到顶部](#googol-blog--页面图册) · [源码安装](../README.md#本地安装) · [候选版安装](v1-preview.md#安装空白站)

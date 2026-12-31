@@ -137,7 +137,9 @@ export async function checkAdmin({baseURL,token,shots,small=false}) {
   const issues=[];
   page.on("pageerror",e=>issues.push(e.name));
   page.on("response",r=>{
-    if (r.status()>=400 && r.request().method()!=="GET") console.log("HTTP",r.status(),new URL(r.url()).pathname.substring(0,42));
+    const route=new URL(r.url()).pathname;
+    if (/^\/livewire[-/]/.test(route) && r.status()>=500) issues.push("Editor returned HTTP "+r.status());
+    if (r.status()>=400 && r.request().method()!=="GET") console.log("HTTP",r.status(),route.replace(/^\/livewire-[a-z0-9]+/,"/livewire").substring(0,42));
   });
   await page.route("**/*",route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
   try {

@@ -119,6 +119,11 @@ ensure($policy->blocked(), 'Withdrawal was not guarded');
 foreach (['/posts/fixture-0/', '/media/exclusive.png','/rss.xml','/pagefind/pagefind.js'] as $uri) {
     ensure($http->get($uri)->getStatusCode() === 503, 'Gateway not closed during withdrawal: '.$uri);
 }
+$script = \Livewire\Mechanisms\HandleRequests\EndpointResolver::scriptPath(minified: !config('app.debug'));
+ensure($http->get('/admin/login')->getStatusCode() === 200, 'Admin login blocked during withdrawal');
+ensure($http->get($script)->getStatusCode() === 200, 'Livewire assets blocked during withdrawal');
+ensure($policy->blocked() && $http->get('/')->getStatusCode() === 503, 'Static origin opened while serving admin assets');
+echo "Withdrawal in progress: static origin paused and Livewire editor reachable.\n";
 app(Publisher::class)->tick();
 $deadline = time() + 240;
 while ($http->get('/')->getStatusCode() === 503 && time() < $deadline) {

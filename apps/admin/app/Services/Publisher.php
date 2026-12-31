@@ -14,8 +14,21 @@ class Publisher
     {
         // The outbox commits with the edit. A worker that dies before updating the
         // shared files leaves a durable intent for the next tick.
-        DB::table('publication_intents')->insert(compact('invalidate', 'withdraw'));
-        DB::afterCommit(fn () => $this->policy->flush());
+        $release = $withdraw ? $this->policy->guardWithdrawal() : null;
+        try {
+            DB::table('publication_intents')->insert(compact('invalidate', 'withdraw'));
+        } catch (\Throwable $error) {
+            if ($release) $release();
+            throw $error;
+        }
+        if ($release && DB::transactionLevel()) DB::afterRollBack($release);
+        DB::afterCommit(function () use ($release) {
+            try {
+                $this->policy->flush();
+            } finally {
+                if ($release) $release();
+            }
+        });
     }
 
     public function tick(): void

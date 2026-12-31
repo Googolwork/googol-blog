@@ -13,6 +13,11 @@
                 <x-slot name="heading">撤回中，源站静态页面已暂停访问</x-slot>
                 最新版本发布后将恢复访问。若构建失败，请修复后重新发布。外部 CDN 和浏览器缓存需要单独处理。
             </x-filament::section>
+        @elseif(!empty($report['shared_after_removal']))
+            <x-filament::section icon="heroicon-o-link" icon-color="warning">
+                <x-slot name="heading">仍有 {{ $report['shared_after_removal'] }} 个共享附件可公开访问</x-slot>
+                本次已移除部分引用，其他公开内容或页面插画仍在使用这些附件。如需完全撤回，请同时移除其他引用并检查 CDN 缓存。
+            </x-filament::section>
         @endif
         <x-filament::section>
             <x-slot name="heading">发布卷 · 媒体空间</x-slot>

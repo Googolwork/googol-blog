@@ -70,6 +70,7 @@ class ReleasePolicyTest extends TestCase
         $service = app(Publisher::class);
         DB::beginTransaction();
         $service->request(withdraw:true);
+        $this->assertTrue(app(ReleasePolicy::class)->blocked());
         DB::rollBack();
         $service->tick();
         $this->assertFalse(app(ReleasePolicy::class)->blocked());
@@ -101,5 +102,24 @@ class ReleasePolicyTest extends TestCase
         $this->assertTrue(app(ReleasePolicy::class)->blocked());
         $this->assertSame(0, DB::table('publication_intents')->count());
         $this->assertCount(1, glob(config('blog.exchange').'/requests/*.json'));
+    }
+
+    public function test_writer_guard_survives_overlapping_writers_and_is_reconciled_after_a_crash(): void
+    {
+        $policy = app(ReleasePolicy::class);
+        $one = $policy->guardWithdrawal();
+        $two = $policy->guardWithdrawal();
+        $one();
+        $policy->reconcile();
+        $this->assertTrue($policy->blocked());
+        unset($two);
+        DB::table('publication_intents')->insert(['invalidate'=>true, 'withdraw'=>true]);
+        $policy->reconcile();
+        $this->assertTrue($policy->blocked());
+        app(Publisher::class)->tick();
+        $this->assertTrue($policy->blocked());
+        $this->inventory($policy->read());
+        app(Publisher::class)->tick();
+        $this->assertFalse($policy->blocked());
     }
 }

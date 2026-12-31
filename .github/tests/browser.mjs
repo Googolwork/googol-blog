@@ -191,6 +191,48 @@ async function published(page, url) {
   }
   throw new Error("Publication did not become readable: "+url);
 }
+async function publicationProof(page,browser,baseURL,shots) {
+  const title="Journalcanary";
+  const slug="scope-check";
+  const form=await editor(page,"articles",title,slug);
+  await form.locator('textarea[id$=".description"]').first().fill("Journalcanary 测试片段");
+  await save(page,title);
+  const publicPath="/posts/"+slug+"/";
+  await published(page,publicPath);
+  const verify=async expected=>{
+    // Fresh context on each side: neither cached JS nor a logged-in session
+    // may be used as evidence of what an anonymous visitor can read.
+    const reader=await browser.newPage({baseURL});
+    try {
+      assert.equal((await reader.request.get(publicPath)).status(),expected?200:404);
+      for (const location of ["/rss.xml","/sitemap-0.xml"]) {
+        const response=await reader.request.get(location);
+        assert.equal(response.status(),200);
+        assert.equal((await response.text()).includes(slug),expected,location);
+      }
+      await go(reader,"/search/");
+      const hits=await reader.evaluate(async query=>{
+        const index=await import("/pagefind/pagefind.js");
+        return (await index.search(query)).results.length;
+      },title);
+      assert.equal(hits>0,expected,"Search results inconsistent with current scope");
+    } finally {
+      await reader.close();
+    }
+  };
+  await verify(true);
+  await go(page,"/admin/articles");
+  await page.locator("tr").filter({hasText:title}).getByText("编辑",{exact:true}).first().click();
+  const edit=modal(page);
+  await edit.locator('select[id$=".visibility"]').first().selectOption("private");
+  await save(page,title);
+  const deadline=Date.now()+380000;
+  while(Date.now()<deadline && (await page.request.get(publicPath)).status()!==404) await wait(3000);
+  await verify(false);
+  await go(page,"/admin/publishing");
+  await shot(page,shots,"release-history");
+  console.log("Withdrawal verified: anonymous article, RSS, sitemap and Pagefind before and after");
+}
 async function checkPublic({page,browser,baseURL,shots,order}) {
   await videoUpload(page,shots);
   await published(page,"/videos/signal-test/");
@@ -268,6 +310,7 @@ async function checkPublic({page,browser,baseURL,shots,order}) {
   });
   assert(hits.some(url=>url.includes("/posts/a-readable-measure")));
   console.log("Rendered Markdown and real Pagefind index passed");
+  await publicationProof(page,browser,baseURL,shots);
 }
 
 if (process.env.GITHUB_ACTIONS==="true" && process.env.BLOG_BROWSER_TEST==="1") {

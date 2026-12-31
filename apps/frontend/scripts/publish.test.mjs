@@ -9,6 +9,8 @@ import { reviewReleases, activeId } from "./releases.mjs";
 import { placeMedia } from "./media-store.mjs";
 import sharp from "sharp";
 
+const testVideo = Buffer.from("000000186674797069736f6d0000020069736f6d69736f32","hex");
+
 const valid = () => ({ schema_version: 1, id: "11111111-1111-4111-8111-111111111111", site: { title: "GOOGOL", author: "Max", url: "https://example.com/", timezone: "Asia/Shanghai" }, contents: [] });
 
 test("only referenced artwork and covers reach public pages and previews", async () => {
@@ -27,7 +29,7 @@ test("only referenced artwork and covers reach public pages and previews", async
     snapshot.site.hero_image_dark = "media/night.png";
     snapshot.contents.push({
       kind: "article", title: "Hello", slug: "hello", published_at: new Date().toISOString(),
-      status: "published", visibility: "public", html: "", media: ["media/cover.png"],
+      status: "published", visibility: "public", html: "", media: ["media/cover.png","media/hero.png"],
       metadata: { image_captions: "Morning\nEvening" },
     });
     await mkdir(path.join(source, "media"), { recursive: true });
@@ -41,6 +43,8 @@ test("only referenced artwork and covers reach public pages and previews", async
     assert.match(article, /cover: "media\/cover.png"/);
     assert.match(article, /coverAlt: "Morning"/);
     assert.equal((await sharp(await readFile(path.join(media, "previews/cover.png.webp"))).metadata()).width, 560);
+    assert.equal((await sharp(await readFile(path.join(media, "previews/hero.png.webp"))).metadata()).width, 560);
+    await assert.rejects(readFile(path.join(media,"previews/night.png.webp")), {code:"ENOENT"});
     assert.ok((await readFile(path.join(media,"night.png"))).length > 0);
     assert.ok((await readFile(path.join(media,"letter.png"))).length > 0);
     await assert.rejects(readFile(path.join(media, "private.png")), { code:"ENOENT" });
@@ -70,12 +74,14 @@ test("video metadata is validated and exported ahead of legacy media", async () 
     assert.throws(() => validateSnapshot(snapshot), /Invalid media path/);
     snapshot.contents[0].metadata.video_file = "media/new.mp4";
     await mkdir(path.join(mediaRoot, "media"), { recursive: true });
-    await writeFile(path.join(mediaRoot, "media/new.mp4"), "new video");
-    await writeFile(path.join(mediaRoot, "media/old.mp4"), "old video");
+    await writeFile(path.join(mediaRoot, "media/new.mp4"), testVideo);
+    await writeFile(path.join(mediaRoot, "media/old.mp4"), Buffer.concat([testVideo,testVideo]));
     await exportSnapshot(snapshot, path.join(root, "frontend"), mediaRoot);
     const items = JSON.parse(await readFile(path.join(root, "frontend/src/data/collections.json"), "utf8"));
     assert.deepEqual(items[0].media, ["media/new.mp4", "media/old.mp4"]);
-    assert.equal(await readFile(path.join(root, "frontend/public/media/new.mp4"), "utf8"), "new video");
+    assert.deepEqual(await readFile(path.join(root, "frontend/public/media/new.mp4")), testVideo);
+    await writeFile(path.join(mediaRoot, "media/new.mp4"), "not really video");
+    await assert.rejects(exportSnapshot(snapshot, path.join(root, "frontend"), mediaRoot), /media type/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -141,6 +147,7 @@ test("twenty releases share public bytes without linking a private original", as
   const film = await open(source, "wx");
   const size = process.env.LARGE_MEDIA_TEST === "1" ? 120 * 1024 * 1024 : 65536;
   const chunk = Buffer.alloc(65536, 0x53);
+  testVideo.copy(chunk);
   for (let i=0;i<size;i+=chunk.length) await film.write(chunk);
   await film.close();
   const ids = [];
@@ -272,9 +279,27 @@ test("recovery after pointer switch never rebuilds the serving directory", async
 
 test("a volume without hard links falls back to a real copy", async t => {
   const { releases,mediaRoot,root } = await fixture(t);
-  await writeFile(path.join(mediaRoot, "media/movie.mp4"), "video");
+  await writeFile(path.join(mediaRoot, "media/movie.mp4"), testVideo);
   const [file] = await placeMedia([{name:"media/movie.mp4"}],mediaRoot,path.join(root,"backup"),releases,
     async () => { throw Object.assign(new Error("Cannot link"), {code:"EXDEV"}); });
   assert.equal(file.shared,false);
-  assert.equal(await readFile(path.join(root,"backup/media/movie.mp4"),"utf8"),"video");
+  assert.deepEqual(await readFile(path.join(root,"backup/media/movie.mp4")),testVideo);
+});
+
+test("withdrawal reports shared references without serving exclusive media", async t => {
+  const { exchange, mediaRoot, releases, request } = await fixture(t);
+  for (const photo of ["shared","only"]) {
+    await sharp({create:{width:16,height:16,channels:3,background:"blue"}})
+      .png().toFile(path.join(mediaRoot, "media/"+photo+".png"));
+  }
+  const entry = {kind:"article", title:"A", slug:"one", body:"sample", status:"published",
+    published_at:new Date().toISOString(),visibility:"public",html:"",media:["media/shared.png","media/only.png"]};
+  const second = {...entry,slug:"two",media:[],metadata:{library_media:["media/shared.png"]}};
+  assert.equal((await request({contents:[entry,second]})).status,"published");
+  assert.equal((await request({contents:[second]})).status,"published");
+  assert.equal((await reviewReleases(exchange,releases)).shared_after_removal,1);
+  await stat(path.join(releases,"current/media/shared.png"));
+  await assert.rejects(stat(path.join(releases,"current/media/only.png")),{code:"ENOENT"});
+  assert.equal((await request({contents:[]})).status,"published");
+  assert.equal((await reviewReleases(exchange,releases)).shared_after_removal,0);
 });

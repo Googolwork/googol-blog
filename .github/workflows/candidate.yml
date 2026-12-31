@@ -83,15 +83,29 @@ jobs:
           set -euo pipefail
           lock=$RUNNER_TEMP/images.lock
           version=$(<VERSION)
+          # A fresh tag may not be visible on all GHCR replicas immediately.
+          inspect_index() {
+            local ref=$1 attempt
+            for attempt in 1 2 3 4 5; do
+              if docker buildx imagetools inspect --raw "$ref" > "$RUNNER_TEMP/index.json"; then
+                return 0
+              fi
+              sleep "$((attempt * 2))"
+            done
+            return 1
+          }
           for service in gateway admin builder; do
             repo=ghcr.io/googolwork/googol-blog-$service
             tag=$repo:$version-${GITHUB_SHA:0:12}
-            docker buildx imagetools create --tag "$tag" \
-              "$(<"$RUNNER_TEMP/refs/$service-amd64")" "$(<"$RUNNER_TEMP/refs/$service-arm64")"
-            docker buildx imagetools inspect --raw "$tag" | jq -e \
-              '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
-            digest=$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ && !got {print $2; got=1}')
+            amd=$(<"$RUNNER_TEMP/refs/$service-amd64")
+            arm=$(<"$RUNNER_TEMP/refs/$service-arm64")
+            docker buildx imagetools create --tag "$tag" --metadata-file "$RUNNER_TEMP/result.json" "$amd" "$arm"
+            digest=$(jq -er '."containerimage.descriptor".digest // ."containerimage.digest"' "$RUNNER_TEMP/result.json")
             [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            inspect_index "$repo@$digest"
+            jq -e --arg amd "${amd##*@}" --arg arm "${arm##*@}" \
+              '[.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort == [["linux","amd64",$amd],["linux","arm64",$arm]]' \
+              "$RUNNER_TEMP/index.json"
             echo "$service $repo@$digest" >> "$lock"
           done
           digest=$(docker buildx imagetools inspect mariadb:11.4 | awk '/^Digest:/ && !got {print $2; got=1}')
@@ -217,3 +231,94 @@ jobs:
           path: |
             ${{ runner.temp }}/evidence.tsv
             ${{ runner.temp }}/shots/*.png
+
+  portability:
+    needs: bundle
+    name: Portable backup - ${{ matrix.role }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        include:
+          - role: backup
+            runner: ubuntu-24.04
+          - role: restore
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Verify release and prepare a disposable host
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/test"
+          tar -xzf googol-blog-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/test"
+      - name: Keep a single-use decryption identity on the destination only
+        if: matrix.role == 'restore'
+        run: |
+          test "$(dpkg --print-architecture)" = arm64
+          age-keygen -o "$RUNNER_TEMP/identity" 2>/dev/null
+          age-keygen -y "$RUNNER_TEMP/identity" > "$RUNNER_TEMP/public.txt"
+      - uses: actions/upload-artifact@v4
+        if: matrix.role == 'restore'
+        with:
+          name: public-key-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public.txt
+          retention-days: 1
+      - name: Create two local snapshots with synthetic content
+        if: matrix.role == 'backup'
+        run: |
+          test "$(dpkg --print-architecture)" = amd64
+          cd "$RUNNER_TEMP/test"
+          bash "$GITHUB_WORKSPACE/.github/tests/portable.sh" backup
+      - name: Wait for the destination's public key
+        if: matrix.role == 'backup'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tests/wait-artifact.sh public-key
+      - uses: actions/download-artifact@v4
+        if: matrix.role == 'backup'
+        with:
+          name: public-key-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recipient
+      - name: Encrypt synthetic fixtures before transfer
+        if: matrix.role == 'backup'
+        run: |
+          set -eo pipefail
+          cd "$RUNNER_TEMP"
+          tar -cf - sqlite mariadb | age -R recipient/public.txt -o fixture.age
+      - uses: actions/upload-artifact@v4
+        if: matrix.role == 'backup'
+        with:
+          name: sealed-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture.age
+          retention-days: 1
+      - name: Wait for ciphertext
+        if: matrix.role == 'restore'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tests/wait-artifact.sh sealed-fixture
+      - uses: actions/download-artifact@v4
+        if: matrix.role == 'restore'
+        with:
+          name: sealed-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - name: Restore both databases on ARM64 and compare to amd64
+        if: matrix.role == 'restore'
+        run: |
+          set -eo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/import"
+          age -d -i "$RUNNER_TEMP/identity" "$RUNNER_TEMP/input/fixture.age" | tar -xf - -C "$RUNNER_TEMP/import"
+          cd "$RUNNER_TEMP/test"
+          bash "$GITHUB_WORKSPACE/.github/tests/portable.sh" restore

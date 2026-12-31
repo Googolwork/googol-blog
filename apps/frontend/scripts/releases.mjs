@@ -74,8 +74,9 @@ export async function checkPermission(exchange, snapshot) {
 }
 
 async function manifest(root, id) {
+  if (!safeId.test(id)) return null;
   const dir = path.join(root, id);
-  if (!safeId.test(id) || !(await lstat(dir).catch(absent))?.isDirectory()) return null;
+  if (!(await lstat(dir).catch(absent))?.isDirectory()) return null;
   const info = await json(path.join(dir, "release.json"));
   if (!info || info.version !== 2 || info.id !== id || !safeId.test(info.scope) ||
       !Array.isArray(info.files) || !Number.isFinite(Date.parse(info.created_at))) return null;
@@ -84,6 +85,26 @@ async function manifest(root, id) {
         file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error("Invalid release media manifest");
   }
   return info;
+}
+
+// A path removed from one entry can still be legitimately served by another.
+// Only the count reaches the admin report; the manifest is never public.
+export async function retainedReferences(root, contents, artwork) {
+  const old = await manifest(root, await activeId(root));
+  if (!old?.contents) return 0;
+  const links = new Map(contents.map(c => [c.kind + "/" + c.slug, new Set(c.media)]));
+  const publicNames = new Set([...artwork, ...contents.flatMap(c => c.media)]);
+  const retained = new Set();
+  for (const before of old.contents) {
+    const after = links.get(before.kind + "/" + before.slug);
+    for (const name of before.media || []) {
+      if (!after?.has(name) && publicNames.has(name)) retained.add(name);
+    }
+  }
+  for (const name of old.artwork || []) {
+    if (!artwork.includes(name) && publicNames.has(name)) retained.add(name);
+  }
+  return retained.size;
 }
 
 export async function validateRelease(root, info) {
@@ -187,11 +208,12 @@ async function summarize(exchange, releases, now) {
     if (!refs.has(key)) reclaimable += info.size;
   }
   const stats = await statfs(releases);
+  const active = entries.find(e => e.current)?.record;
   const report = {
     generated_at: new Date(now).toISOString(), current, legacy, bytes, logical, copied, reclaimable,
     free: stats.bavail * stats.bsize, scope: state?.scope ?? null,
-    active_generation: entries.find(e => e.current)?.record.generation ?? null,
-    active_scope: entries.find(e => e.current)?.record.scope ?? null,
+    active_generation: active?.generation ?? null,
+    active_scope: active?.scope ?? null, shared_after_removal: active?.shared_after_removal ?? 0,
     entries: entries.map(({ id, pinned, retired, current, activated, eligible, protected: keep, candidate, created_at }) =>
       ({ id, pinned, retired, current, activated, eligible, protected: keep, candidate, created_at })),
   };

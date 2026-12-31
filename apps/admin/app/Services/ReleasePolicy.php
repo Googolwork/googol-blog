@@ -59,7 +59,42 @@ final class ReleasePolicy
 
     public function blocked(): bool
     {
-        return is_file($this->gate());
+        return is_file($this->gate()) || is_file($this->gate().'.saving');
+    }
+
+    // Stop serving before commit, even if the PHP worker disappears immediately
+    // after the database commits. The shared lock covers concurrent writers.
+    public function guardWithdrawal(): Closure
+    {
+        $gate = $this->gate();
+        File::ensureDirectoryExists(dirname($gate));
+        $writer = fopen($gate.'.lock', 'c');
+        if (!$writer || !flock($writer, LOCK_SH) || !touch($gate.'.saving')) {
+            throw new RuntimeException('Cannot close the static origin for withdrawal.');
+        }
+        return function () use ($writer) {
+            if (is_resource($writer)) {
+                fclose($writer);
+                $this->clearWriterGuard();
+            }
+        };
+    }
+
+    private function clearWriterGuard(): void
+    {
+        $gate = $this->gate();
+        if (!is_file($gate.'.saving')) return;
+        $lock = fopen($gate.'.lock', 'c');
+        if (!$lock) return;
+        try {
+            // An orphan marker may be cleared only after replaying all durable
+            // withdrawals. Overlapping transactions still hold a shared lock.
+            if (flock($lock, LOCK_EX | LOCK_NB) && !DB::table('publication_intents')->where('withdraw', true)->exists()) {
+                File::delete($gate.'.saving');
+            }
+        } finally {
+            fclose($lock);
+        }
     }
 
     public function flush(): void
@@ -79,7 +114,7 @@ final class ReleasePolicy
                 'scope' => ($invalidate || $withdraw || !$old) ? (string) Str::uuid() : $old['scope'],
                 'generation' => (string) Str::uuid(),
             ];
-            if ($withdraw || $this->blocked()) {
+            if ($withdraw || is_file($this->gate())) {
                 File::ensureDirectoryExists(dirname($this->gate()));
                 $this->write($this->gate(), $policy['scope']);
             }
@@ -99,11 +134,12 @@ final class ReleasePolicy
 
     public function reconcile(): void
     {
-        if (!$this->blocked()) {
+        $this->clearWriterGuard();
+        if (!is_file($this->gate())) {
             return;
         }
         $this->exclusive(function (string $root) {
-            if (!$this->blocked() || DB::table('publication_intents')->exists() ||
+            if (!is_file($this->gate()) || DB::table('publication_intents')->exists() ||
                 is_file($root.'/dirty') || is_file($root.'/dirty.processing')) {
                 return;
             }

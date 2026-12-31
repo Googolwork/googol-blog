@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { placeMedia } from "./media-store.mjs";
-import { activate, activeId, atomicJson, checkPermission, reviewReleases, safeId } from "./releases.mjs";
+import { activate, activeId, atomicJson, checkPermission, reviewReleases, retainedReferences, safeId } from "./releases.mjs";
 export { safeId } from "./releases.mjs";
 
 const sourceRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -17,6 +17,10 @@ const safeSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const safeMedia = /^media\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|gif|webp|mp4|webm)$/;
 const isImage = name => typeof name === "string" && /^media\/[a-zA-Z0-9_-]+\.(jpe?g|png|gif|webp)$/.test(name);
 const artwork = site => [site.hero_image, site.hero_image_dark, site.guestbook_image].filter(Boolean);
+const references = item => [...new Set([
+  ...(item.metadata?.video_file ? [item.metadata.video_file] : []),
+  ...(item.media || []), ...(item.metadata?.library_media || []),
+])];
 const kinds = ["article", "project", "diary", "gallery", "video"];
 
 
@@ -35,7 +39,7 @@ export function validateSnapshot(snapshot) {
     unique.add(`${item.kind}/${item.slug}`);
     if (typeof item.title !== "string" || typeof item.html !== "string") throw new Error("Missing content fields");
     if (!Number.isFinite(Date.parse(item.published_at)) || Date.parse(item.published_at) > Date.now()) throw new Error("Invalid publication time");
-    for (const name of [...(item.media || []), ...(item.metadata?.library_media || []), ...(item.metadata?.video_file ? [item.metadata.video_file] : [])]) {
+    for (const name of references(item)) {
       if (!safeMedia.test(name)) throw new Error("Invalid media path");
     }
   }
@@ -45,6 +49,7 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
   validateSnapshot(snapshot);
   const contentDir = path.join(destination, "src/content/published");
   const media = new Set(artwork(snapshot.site));
+  const previews = new Set();
   const publicContents = [];
   await rm(contentDir, { recursive: true, force: true });
   await mkdir(contentDir, { recursive: true });
@@ -54,8 +59,11 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
   await mkdir(path.join(destination, "src/data"), { recursive: true });
 
   for (const item of snapshot.contents) {
-    const itemMedia = [...new Set([...(item.metadata?.video_file ? [item.metadata.video_file] : []), ...(item.media || []), ...(item.metadata?.library_media || [])])];
-    itemMedia.forEach(name => media.add(name));
+    const itemMedia = references(item);
+    itemMedia.forEach(name => {
+      media.add(name);
+      if (isImage(name)) previews.add(name);
+    });
     publicContents.push({
       id: item.id, kind: item.kind, slug: item.slug, title: item.title,
       description: item.description || item.title, html: item.html,
@@ -79,7 +87,7 @@ export async function exportSnapshot(snapshot, destination = defaults.root, medi
   await writeFile(path.join(destination, "src/data/site-settings.json"), JSON.stringify(snapshot.site, null, 2));
   await writeFile(path.join(destination, "src/data/collections.json"), JSON.stringify(publicContents, null, 2));
 
-  const plan = [...media].map(name => ({ name, preview: isImage(name) && !artwork(snapshot.site).includes(name) }));
+  const plan = [...media].map(name => ({ name, preview: previews.has(name) }));
   if (!deferMedia) await placeMedia(plan, mediaDirectory, path.join(destination, "public"));
   return plan;
 }
@@ -121,9 +129,11 @@ async function publish({ root, mediaRoot, releases, exchange, build }, snapshot)
   try {
     await cp(path.join(root, "dist"), staged, { recursive: true });
     const files = await placeMedia(plan, mediaRoot, staged, releases);
+    const contents = snapshot.contents.map(item => ({ kind:item.kind, slug:item.slug, media:references(item) }));
+    const art = artwork(snapshot.site);
     await atomicJson(path.join(staged, "release.json"), {
       version: 2, id, scope, generation, created_at: new Date().toISOString(), files,
-      contents: snapshot.contents.map(({ kind, slug }) => ({ kind, slug })),
+      contents, artwork:art, shared_after_removal:await retainedReferences(releases, contents, art),
     });
     await rename(staged, final);
     await activate(exchange, releases, snapshot, id);

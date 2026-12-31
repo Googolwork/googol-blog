@@ -13,6 +13,8 @@ class Initialize extends Command {
                 chmod($file,0600);
                 $this->line('Use bash ops/blogctl.sh token in a private terminal to complete setup.');
             }
+        } elseif (is_file(config('blog.setup_token_file'))) {
+            File::delete(config('blog.setup_token_file'));
         }
         return self::SUCCESS;
     }

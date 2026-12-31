@@ -87,6 +87,17 @@ $http = new Client(['base_uri'=>'http://gateway/', 'timeout'=>10, 'http_errors'=
 foreach (['/', '/admin/login', '/posts/fixture-0/', '/media/test.png', '/media/exclusive.png', '/rss.xml', '/pagefind/pagefind.js'] as $uri) {
     ensure($http->get($uri)->getStatusCode() === 200, 'Missing restored resource: '.$uri);
 }
+foreach (['/diary/fixture-1/', '/projects/fixture-2/', '/gallery/fixture-3/', '/videos/fixture-4/'] as $uri) {
+    ensure($http->get($uri)->getStatusCode() === 200, 'Missing restored collection: '.$uri);
+}
+$videoPage = (string) $http->get('/videos/fixture-4/')->getBody();
+ensure(str_contains($videoPage,'https://player.bilibili.com/player.html?bvid=BV1vBUBzrERT'), 'Missing official embed');
+foreach (['/rss.xml','/sitemap-0.xml','/','/diary/'] as $uri) {
+    $text = (string) $http->get($uri)->getBody();
+    foreach (['fixture-5/', 'fixture-6/', 'fixture-10/', 'private.png'] as $unlisted) {
+        ensure(!str_contains($text,$unlisted), 'Nonpublic entry in feed, sitemap or page');
+    }
+}
 foreach (['/setup','/posts/fixture-5/', '/diary/fixture-6/', '/posts/fixture-10/', '/media/private.png', '/media/archive-fixture.bin', '/release.json'] as $uri) {
     ensure($http->get($uri)->getStatusCode() === 404, 'Unexpectedly public: '.$uri);
 }
@@ -128,4 +139,5 @@ try {
     ensure($e->getStatusCode() === 422, 'Unexpected refusal');
 }
 ensure($disk->exists('media/exclusive.png'), 'Private original was removed');
+ensure($policy->inventory()['shared_after_removal'] === 1, 'Missing shared media notice');
 echo "Origin gate, exclusive files, shared images, indexes and rollback policy OK.\n";

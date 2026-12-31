@@ -76,8 +76,13 @@ class SiteSettings extends Page
     {
         $data = $this->form->getState();
         $data['postsPerIndex'] = (int) $data['postsPerIndex'];
-        Setting::updateOrCreate(['key' => 'site'], ['value' => array_replace(Setting::site(), $data)]);
-        app(Publisher::class)->request();
+        $before = Setting::site();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($data, $before) {
+            Setting::updateOrCreate(['key' => 'site'], ['value' => array_replace($before, $data)]);
+            $withdraw = collect(['hero_image','hero_image_dark','guestbook_image','contact_email','socials'])
+                ->contains(fn ($key) => !empty($before[$key]) && $before[$key] !== ($data[$key] ?? null));
+            app(Publisher::class)->request(invalidate: true, withdraw: $withdraw);
+        });
         Notification::make()->title('已保存并加入发布队列')->success()->send();
     }
 }

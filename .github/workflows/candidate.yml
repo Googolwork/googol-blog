@@ -1,0 +1,368 @@
+name: Candidate images
+
+on:
+  push:
+    branches: ['feature/v1-release']
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    if: github.repository == 'Googolwork/googol-blog' && startsWith(github.event.head_commit.message, 'candidate:')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate only this candidate job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push native images
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          version=$(<VERSION)
+          [[ $version =~ ^1\.0\.0-(beta|rc)\.[1-9][0-9]*$ ]]
+          mkdir -p "$RUNNER_TEMP/refs"
+          for service in gateway admin builder; do
+            repo=ghcr.io/googolwork/googol-blog-$service
+            docker buildx build --platform "linux/$ARCH" --provenance=false --sbom=false \
+              --label "org.opencontainers.image.source=https://github.com/Googolwork/googol-blog" \
+              --label "org.opencontainers.image.version=$version" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=MIT" \
+              --metadata-file "$RUNNER_TEMP/image.json" -f "docker/$service/Dockerfile" \
+              --tag "$repo:build-$GITHUB_SHA-$ARCH" --push .
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+            [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "$repo@$digest" > "$RUNNER_TEMP/refs/$service-$ARCH"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: references-${{ matrix.arch }}
+          path: ${{ runner.temp }}/refs
+          retention-days: 7
+  index:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: references-*
+          path: ${{ runner.temp }}/refs
+          merge-multiple: true
+      - name: Authenticate for indexing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Verify native descriptors and write immutable image lock
+        run: |
+          set -euo pipefail
+          lock=$RUNNER_TEMP/images.lock
+          version=$(<VERSION)
+          # A fresh tag may not be visible on all GHCR replicas immediately.
+          inspect_index() {
+            local ref=$1 attempt
+            for attempt in 1 2 3 4 5; do
+              if docker buildx imagetools inspect --raw "$ref" > "$RUNNER_TEMP/index.json"; then
+                return 0
+              fi
+              sleep "$((attempt * 2))"
+            done
+            return 1
+          }
+          for service in gateway admin builder; do
+            repo=ghcr.io/googolwork/googol-blog-$service
+            tag=$repo:$version-${GITHUB_SHA:0:12}
+            amd=$(<"$RUNNER_TEMP/refs/$service-amd64")
+            arm=$(<"$RUNNER_TEMP/refs/$service-arm64")
+            docker buildx imagetools create --tag "$tag" --metadata-file "$RUNNER_TEMP/result.json" "$amd" "$arm"
+            digest=$(jq -er '."containerimage.descriptor".digest // ."containerimage.digest"' "$RUNNER_TEMP/result.json")
+            [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            inspect_index "$repo@$digest"
+            jq -e --arg amd "${amd##*@}" --arg arm "${arm##*@}" \
+              '[.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort == [["linux","amd64",$amd],["linux","arm64",$arm]]' \
+              "$RUNNER_TEMP/index.json"
+            echo "$service $repo@$digest" >> "$lock"
+          done
+          digest=$(docker buildx imagetools inspect mariadb:11.4 | awk '/^Digest:/ && !got {print $2; got=1}')
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "database mariadb:11.4@$digest" >> "$lock"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/REVISION"
+          sed 's/^/    /' "$lock" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-lock
+          path: |
+            ${{ runner.temp }}/images.lock
+            ${{ runner.temp }}/REVISION
+          retention-days: 30
+
+  bundle:
+    needs: index
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-lock
+          path: ${{ runner.temp }}/refs
+      - name: Assemble redistributable files only
+        run: |
+          set -euo pipefail
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+          mkdir "$RUNNER_TEMP/out"
+          ruby ops/make-release.rb "$RUNNER_TEMP/refs" "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out"
+          sha256sum -c SHA256SUMS
+          tar -tzf googol-blog-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: |
+            ${{ runner.temp }}/out/*.tar.gz
+            ${{ runner.temp }}/out/SHA256SUMS
+          retention-days: 90
+
+  distribution:
+    needs: bundle
+    name: Package ${{ matrix.arch }} / ${{ matrix.db }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        db: [sqlite, mariadb]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 06132cad7e7ad5aedc10d3c8b42f9f1192368da1
+          path: .runtime/previous
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Test anonymous install, rollback and upgrade with data
+        env:
+          DB_VARIANT: ${{ matrix.db }}
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          bash .github/tests/distribution.sh
+
+  recovery:
+    needs: bundle
+    name: Packaged recovery 1 GiB / ${{ matrix.db }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, mariadb]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Exercise the pinned images with large private originals on an independent volume
+        env:
+          DB_VARIANT: ${{ matrix.db }}
+          APP_URL: http://localhost:18087
+          APP_PORT: '18087'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/test"
+          tar -xzf googol-blog-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/test"
+          cd "$RUNNER_TEMP/test"
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+          mkdir "$DOCKER_CONFIG"
+          export COMPOSE_PROJECT_NAME="googol-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$DB_VARIANT" COMPOSE_FILE=compose.yaml
+          if [[ $DB_VARIANT == mariadb ]]; then
+            export COMPOSE_FILE=compose.yaml:compose.mariadb.yaml DB_PASSWORD DB_ROOT_PASSWORD
+            DB_PASSWORD=$(openssl rand -hex 24)
+            DB_ROOT_PASSWORD=$(openssl rand -hex 24)
+          fi
+          trap 'docker compose down' EXIT
+          bash ops/blogctl.sh install
+          docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e EXPECTED_DATABASE="$DB_VARIANT" admin php < "$GITHUB_WORKSPACE/.github/tests/first-run.php"
+          FROM_IMAGES=1 LARGE_FIXTURE=1 bash "$GITHUB_WORKSPACE/.github/tests/recovery.sh"
+
+  acceptance:
+    needs: bundle
+    name: Media ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [chrome, repeat]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Prepare local media and Google Chrome
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
+          if [[ $SUITE == chrome ]]; then
+            sudo apt-get install -y -qq --no-install-recommends asciinema
+            google-chrome --version
+            npm install --prefix .runtime/check --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          fi
+      - name: Exercise the release bundle
+        run: bash .github/tests/media.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.suite }}
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/evidence.tsv
+            ${{ runner.temp }}/install.cast
+            ${{ runner.temp }}/shots/*.png
+
+  portability:
+    needs: bundle
+    name: Portable backup - ${{ matrix.role }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      matrix:
+        include:
+          - role: backup
+            runner: ubuntu-24.04
+          - role: restore
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Verify release and prepare a disposable host
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/test"
+          tar -xzf googol-blog-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/test"
+      - name: Keep a single-use decryption identity on the destination only
+        if: matrix.role == 'restore'
+        run: |
+          test "$(dpkg --print-architecture)" = arm64
+          age-keygen -o "$RUNNER_TEMP/identity" 2>/dev/null
+          age-keygen -y "$RUNNER_TEMP/identity" > "$RUNNER_TEMP/public.txt"
+      - uses: actions/upload-artifact@v4
+        if: matrix.role == 'restore'
+        with:
+          name: public-key-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public.txt
+          retention-days: 1
+      - name: Create two local snapshots with synthetic content
+        if: matrix.role == 'backup'
+        run: |
+          test "$(dpkg --print-architecture)" = amd64
+          cd "$RUNNER_TEMP/test"
+          bash "$GITHUB_WORKSPACE/.github/tests/portable.sh" backup
+      - name: Wait for the destination's public key
+        if: matrix.role == 'backup'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tests/wait-artifact.sh public-key
+      - uses: actions/download-artifact@v4
+        if: matrix.role == 'backup'
+        with:
+          name: public-key-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recipient
+      - name: Encrypt synthetic fixtures before transfer
+        if: matrix.role == 'backup'
+        run: |
+          set -eo pipefail
+          cd "$RUNNER_TEMP"
+          tar -cf - sqlite mariadb | age -R recipient/public.txt -o fixture.age
+      - uses: actions/upload-artifact@v4
+        if: matrix.role == 'backup'
+        with:
+          name: sealed-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fixture.age
+          retention-days: 1
+      - name: Wait for ciphertext
+        if: matrix.role == 'restore'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/tests/wait-artifact.sh sealed-fixture
+      - uses: actions/download-artifact@v4
+        if: matrix.role == 'restore'
+        with:
+          name: sealed-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - name: Restore both databases on ARM64 and compare to amd64
+        if: matrix.role == 'restore'
+        run: |
+          set -eo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/import"
+          age -d -i "$RUNNER_TEMP/identity" "$RUNNER_TEMP/input/fixture.age" | tar -xf - -C "$RUNNER_TEMP/import"
+          cd "$RUNNER_TEMP/test"
+          bash "$GITHUB_WORKSPACE/.github/tests/portable.sh" restore

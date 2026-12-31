@@ -83,6 +83,10 @@ do {
 } while (time() < $deadline);
 
 check($home->getStatusCode() === 200, 'The first release was not activated in time.');
+$cache = $home->getHeaderLine('Cache-Control');
+if (is_file('/etc/googol-version')) {
+    check(str_contains($cache,'no-cache'), 'Static pages may be stale after withdrawal.');
+}
 $body = (string) $home->getBody();
 check(str_contains($body, 'CI Journal') && str_contains($body, 'Demo Author'), 'The home page is not the configured site.');
 check(!str_contains($body, 'owner@example.test') && !str_contains($body, 'hello@googol.work'), 'Unexpected public email.');

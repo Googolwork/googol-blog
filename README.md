@@ -27,19 +27,36 @@
 
 演示站内容与安装包分开。新站不会导入演示稿、站主邮箱或账号，也不依赖图片生成 API。
 
-## 本地安装
+## 候选版试装
 
-只需 Git 和带 Compose v2 的 Docker，宿主机不用另装 PHP、Node 或数据库。也可以先[从模板创建自己的仓库](https://github.com/Googolwork/googol-blog/generate)，再把第一行替换成你的仓库地址。
+在 [Releases 的预发布列表](https://github.com/Googolwork/googol-blog/releases) 找到带 `SHA256SUMS` 的 V1 候选包，按照 [安装手册](docs/install.md) 校验并解压。**不要选 Source code**。服务器只需 Linux 和 Docker Compose，默认 SQLite，也可在首次安装前配置 MariaDB。支持 amd64 和 ARM64。还未看到预发布附件时，表示候选包正在验收，勿把 main 分支当作发行版。
 
-```sh
-git clone https://github.com/Googolwork/googol-blog.git
-cd googol-blog
-cp .env.example .env
-docker compose up -d --build
-docker compose logs admin
+```bash
+# 在已解压的新目录中
+umask 077
+cp -n .env.example .env
+# 为 .env 指定独立 COMPOSE_PROJECT_NAME，按需调整绑定端口和域名
+bash ops/blogctl.sh install
+bash ops/blogctl.sh token
 ```
 
-1. 首次构建需要下载依赖。等日志出现 `GOOGOL Blog installation token`，保管好这段一次性令牌。
+在 `/setup` 建立管理员。登录 `/admin` 后可以在工作台预览示例，确认后再导入。新站仍然默认留白。旧站升级请先看 [升级指引](docs/upgrade.md)，不要拿安装命令直接覆盖原站。试用反馈见 [任务记录表](docs/trial.md)。
+
+## 本地安装
+
+以下为贡献者源码构建。
+
+只需 Git 和带 Compose v2 的 Docker，宿主机不用另装 PHP、Node 或数据库。若用模板生成的仓库，需确认已包含候选分支并将克隆地址改为自己的仓库。
+
+```sh
+git clone --branch feature/v1-release https://github.com/Googolwork/googol-blog.git
+cd googol-blog
+cp .env.example .env
+docker compose up -d --build --wait
+bash ops/blogctl.sh token
+```
+
+1. 首次构建需要下载依赖。在私有终端执行上面的 `token` 命令，保管好这段一次性令牌。
 2. 打开 [安装向导](http://localhost:8080/setup)，输入令牌、站名、作者、网址、时区和管理员信息。密码至少 12 位，**没有预设账号或密码**。
 3. 登录 [管理后台](http://localhost:8080/admin)，在「发布中心」确认首次构建完成，再访问 [首页](http://localhost:8080/)。
 
@@ -55,11 +72,14 @@ docker compose logs admin
 | 文章与项目 | 上传 Markdown 或在线编辑；选择封面和精选文章。项目可填技术栈、状态、源码与演示链接，或启用内置工具。 |
 | 日记与留言 | 每篇日记可单独设为私密；访客留言先审核，通过后动态显示，无需重建整站。 |
 | 相册与视频 | 多图排序、说明和媒体复用。视频每片 8 MiB，支持暂停和同标签页刷新后续传。 |
-| 发布中心 | 查看构建状态和日志，重新发布或切回保留的静态版本。 |
+| 发布中心 | 核对容量、共享媒体、回滚权限与隔离历史；支持锁定版本、手工重建、清理预演。 |
+| 内容迁移 | 五类内容导出为 Markdown + JSON + 附件包；导入前预览，默认跳过冲突。示例可撤销。 |
+| 版本与备份 | 查看当前产品版本、最近备份校验，按需开启稳定版提醒。 |
 
-**内容保存后会发生什么？** Laravel 只导出已公开、已发布且已到发布时间的内容及其引用的媒体。Astro 构建页面、RSS、站点地图和 Pagefind 索引，检查通过后才切换当前目录。构建失败会继续提供上一个版本。
 
-> 私密内容不会进入新的公开快照。将已公开的内容转为私密后，需要等新版本生效，并处理旧版本、外部缓存及其他公开引用。回滚静态站不会同时回滚数据库。
+**内容保存后会发生什么？** Laravel 只导出已公开、已发布且已到发布时间的内容及其引用的媒体。Astro 构建页面、RSS、站点地图和 Pagefind 索引，检查通过后才切换当前目录。普通构建失败会继续提供上一个版本。
+
+> 私密内容不会进入新的公开快照。撤回或改为私密时，源站先暂停静态访问（503），授权版本生效后再恢复。请检查外部缓存及其他公开引用。回滚静态站不会同时回滚数据库。
 
 ## 文档与参与
 
@@ -67,7 +87,9 @@ docker compose logs admin
 - [部署、升级与备份恢复](docs/operations.md) · [演示站验收范围](docs/deployment-googol-work.md)
 - [开发与贡献](CONTRIBUTING.md) · [问题反馈](https://github.com/Googolwork/googol-blog/issues) · [hello@googol.work](mailto:hello@googol.work)
 
-当前提供 Docker Compose 源码构建。演示站运行在 Linux amd64 + SQLite。[安装测试](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml)在 amd64 和 ARM64 上分别用 SQLite、MariaDB 验证首次安装与发布。详见[验收范围](docs/deployment-googol-work.md)。
+[更新日志](CHANGELOG.md) · [兼容表](docs/compatibility.md) · [内容包规范](docs/content.md) · [整站恢复](docs/recovery.md) · [安全反馈](SECURITY.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
+
+展示站仍在源码基线上，候选版尚未替代它。演示站运行在 Linux amd64 + SQLite。[安装测试](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml)在 amd64 和 ARM64 上分别用 SQLite、MariaDB 验证首次安装与发布。详见[验收范围](docs/deployment-googol-work.md)。
 
 ## 许可与致谢
 

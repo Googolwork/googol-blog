@@ -6,23 +6,31 @@ A self-hosted journal and portfolio with a Chinese-language Filament 5 admin, La
 
 [![GOOGOL Blog in dark mode](docs/screenshots/night.webp)](https://googol.work/)
 
-## Quick start
+## V1 release candidate
+
+Download the pre-release tarball and SHA256SUMS from [Releases](https://github.com/Googolwork/googol-blog/releases), not the automatic source archive. If no candidate asset is listed yet, verification is still running. See the [install guide](docs/install.md), [compatibility table](docs/compatibility.md) and [trial worksheet](docs/trial.md). On a fresh Linux amd64 or arm64 host with Compose 2.24+, verify the checksum, unpack, configure a private .env and run `bash ops/blogctl.sh install`. The wizard is at /setup. Never run install on an existing site: use the [staged upgrade guide](docs/upgrade.md) after a verified backup.
+
+The first site is empty. The optional starter journal can be previewed, imported and removed. The dashboard can transfer the five content types as Markdown + JSON + original files; it excludes unpublished content by default. [Backup and restore](docs/recovery.md) are separate from content export and static rollback. See [security reporting](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Build from source
 
 Install Git and Docker with Compose v2. This is a source build, not a prebuilt image.
 
 ```sh
-git clone https://github.com/Googolwork/googol-blog.git
+git clone --branch feature/v1-release https://github.com/Googolwork/googol-blog.git
 cd googol-blog
 cp .env.example .env
-docker compose up -d --build
-docker compose logs admin
+docker compose up -d --build --wait
+bash ops/blogctl.sh token
 ```
 
-Use the one-time token from the admin log at [localhost:8080/setup](http://localhost:8080/setup). Set your site URL, time zone and first administrator. There is no default password. The first static build starts after setup. Open [the dashboard](http://localhost:8080/admin) to track it.
+Use the one-time token printed in your private terminal at [localhost:8080/setup](http://localhost:8080/setup). Set your site URL, time zone and first administrator. There is no default password. The first static build starts after setup. Open [the dashboard](http://localhost:8080/admin) to track it.
 
-The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. The demo runs on Linux amd64 with SQLite. [CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) tests clean installs and the first static publication with SQLite and MariaDB on native Linux amd64 and ARM64 runners. These are source builds, not prebuilt images or database migrations.
+The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. The demo runs on Linux amd64 with SQLite. [CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) tests clean installs and the first static publication with SQLite and MariaDB on native Linux amd64 and ARM64 runners. This source workflow is separate from the [image, upgrade and browser tests](.github/workflows/candidate.yml).
 
 ## Publishing
+
+During a withdrawal or privacy change, the static origin temporarily returns 503 until the replacement is authorized. Check CDN caches and shared references separately. A static rollback is not a database restore.
 
 | [Interactive projects](https://googol.work/projects/) | Editorial dashboard |
 | :--- | :--- |

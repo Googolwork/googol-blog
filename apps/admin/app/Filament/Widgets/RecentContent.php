@@ -36,6 +36,8 @@ class RecentContent extends TableWidget
             ->paginated([8, 20])
             ->emptyStateHeading('尚未创建内容')
             ->headerActions([
+                Action::make('sample')->label('导入示例')->icon(Heroicon::OutlinedArrowDownTray)
+                    ->visible(fn () => !Content::exists())->url(\App\Filament\Pages\Transfers::getUrl())->color('gray'),
                 Action::make('newArticle')->label('写文章')->icon(Heroicon::OutlinedPencilSquare)
                     ->url(ArticleResource::getUrl(parameters: ['action' => 'create'])),
                 Action::make('site')->label('访问网站')->icon(Heroicon::OutlinedArrowTopRightOnSquare)

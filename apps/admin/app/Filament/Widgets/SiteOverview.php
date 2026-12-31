@@ -20,7 +20,7 @@ class SiteOverview extends StatsOverviewWidget
         $counts = Content::publiclyVisible()->selectRaw('kind, count(*) as total')
             ->groupBy('kind')->pluck('total', 'kind');
         $pending = GuestbookEntry::where('status', 'pending')->count();
-        $build = Publication::latest()->first(['status', 'updated_at']);
+        $build = Publication::whereIn('operation', ['publish','rollback'])->latest()->first(['status', 'updated_at']);
 
         return [
             Stat::make('公开内容', $counts->sum())->icon(Heroicon::OutlinedDocumentText)

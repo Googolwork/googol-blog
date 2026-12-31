@@ -62,12 +62,7 @@ export const siteMedia = settings as {
   footer?: string | null;
 };
 export const preview = (file: string) =>
-  !file.startsWith("media/") ||
-  [
-    siteMedia.hero_image,
-    siteMedia.hero_image_dark,
-    siteMedia.guestbook_image,
-  ].includes(file)
+  !file.startsWith("media/")
     ? "/" + file
     : "/media/previews/" + file.slice(6) + ".webp";
 export const caption = (item: BlogContent, i = 0) =>

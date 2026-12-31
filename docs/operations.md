@@ -2,6 +2,8 @@
 
 [首页](../README.md) · [内容发布](publishing.md) · [验收范围](deployment-googol-work.md)
 
+V1 站长请从[安装包](install.md)开始。以下 Compose 构建命令仅供使用候选分支的源码贡献者。已有站点先读[升级流程](upgrade.md)，不能直接用新版镜像启动旧卷。
+
 ## 服务边界
 
 | 服务 | 职责 | 主要数据 |
@@ -33,17 +35,17 @@ location / {
     proxy_http_version 1.1;
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
-    client_max_body_size 64m;
-    proxy_read_timeout 180s;
+    client_max_body_size 520m;
+    proxy_read_timeout 300s;
 }
 ```
 
 反向代理和 CDN 的单次请求上限需要容纳上传请求。上例适用于视频分片和常规图片。大视频请走「视频」中的分片入口，直接上传大文件还受各层请求大小和超时配置影响。不要缓存后台、安装向导、Livewire、API、授权媒体或带会话 Cookie 的响应。HTML 与 Pagefind 索引需要及时重新验证，不能把旧索引长期固定在 CDN。
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build --wait
 docker compose ps
 bash ops/blogctl.sh token
 ```
@@ -56,56 +58,20 @@ bash ops/blogctl.sh token
 
 ```sh
 docker compose -f compose.yaml -f compose.mariadb.yaml config --quiet
-docker compose -f compose.yaml -f compose.mariadb.yaml up -d --build
+docker compose -f compose.yaml -f compose.mariadb.yaml up -d --build --wait
 ```
 
-以后也要传入相同的两个 Compose 文件。[安装测试](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml)使用全新的 MariaDB 11.4 数据卷。**添加覆盖文件不会自动把 SQLite 里的数据转换为 MariaDB。** 以下备份步骤适用于默认 SQLite；MariaDB 需要额外做一致性数据库导出、恢复和验证。
+可以在 `.env` 中设置 `COMPOSE_FILE=compose.yaml:compose.mariadb.yaml`，让后续管理工具也始终使用同一数据库。不要在既有 SQLite 站点上直接添加覆盖文件，这不会转换数据库。
 
-## 停写备份
+## 停写、备份与恢复
 
-以下命令适用于 Linux / macOS 的 POSIX shell。确认「发布中心」没有在途任务，使用与部署时相同的项目目录、Compose 项目名和配置。先单独安全保存根目录 `.env` 和代码版本。示例通过服务挂载的卷导出，与目录名无关。
+- [整站恢复手册](recovery.md)：SQLite 停写检查与 MariaDB 逻辑导出均由 `bash ops/blogctl.sh backup` 统一处理。先在新项目名和独立卷中验证同版本恢复。
+- [升级手册](upgrade.md)：在旧站目录使用新包内的工具，必须有 24 小时内已校验的同项目备份，升级失败保持只读，核对通过后由操作者确认放行。不要直接把新容器挂到旧卷，或执行 `docker compose down -v`。
+- [迁移内容](content.md) 只处理文章、相册等内容与媒体。它不含账号、留言和密钥，不代替整站备份。
 
-```sh
-set -eu
-umask 077
-backup="$PWD/backups/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$backup"
-docker compose stop admin builder
-trap 'docker compose start admin builder' EXIT
-docker compose run --rm -T --no-deps --entrypoint tar admin -czf - -C /var/www/html/storage . > "$backup/data.tgz"
-docker compose run --rm -T --no-deps --entrypoint tar builder -czf - -C /releases . > "$backup/releases.tgz"
-tar -tzf "$backup/data.tgz" > /dev/null
-tar -tzf "$backup/releases.tgz" > /dev/null
-docker compose start admin builder
-trap - EXIT
-```
+## 发布与排障
 
-停写期间静态页面仍可访问，后台及留言服务短暂停用。数据卷含 SQLite、私密文件和持久应用密钥；发布卷可能含已撤回的历史公开内容。两者都应加密并异地保管。切勿将备份或 `.env` 提交到 Git。不要用 `docker compose down -v` 升级。
-
-## 在全新项目演练恢复
-
-选择从未使用过的 Compose 项目名和空闲端口，使用备份时相同的代码版本与可信备份。下面的命令只在**新项目**创建卷。不要在生产项目或非空目录中解压。演练环境仅绑定回环地址，正式切换前重新核对域名与安全 Cookie。
-
-```sh
-set -eu
-export COMPOSE_PROJECT_NAME="blog-restore-$(date +%s)"
-export APP_BIND=127.0.0.1 APP_PORT=18080 APP_URL=http://localhost:18080 SESSION_SECURE_COOKIE=false
-backup="/absolute/path/to/backup"
-docker compose build
-docker compose run --rm -T --no-deps --entrypoint tar admin -xzf - -C /var/www/html/storage < "$backup/data.tgz"
-docker compose run --rm -T --no-deps --entrypoint tar builder -xzf - -C /releases < "$backup/releases.tgz"
-docker compose up -d
-docker compose ps
-```
-
-访问演练端口，核对登录、文章数量、相册和视频。检查私密条目的公开路径返回 404，再从后台发起一次重建。操作完退出演练用的终端，避免把临时环境变量带回生产操作。
-
-## 升级与排障
-
-1. 完成备份，记录当前 Git 版本和发布中心中的有效静态版本。
-2. 检查本地改动，获取目标版本。使用干净工作区时可用 `git pull --ff-only`。
-3. 运行 `docker compose up -d --build`。若 admin 被重新创建，执行 `docker compose restart gateway`，让网关重新解析 PHP 服务地址。
-4. 在「发布中心」点「重新发布」。仅升级 builder 并不会自动替换已存在的静态版本。
-5. 检查 `/`、`/admin/login`、`/rss.xml`、`/sitemap-index.xml` 和站内搜索。回滚发布中心的版本只会切换静态目录，不会恢复数据库或 PHP 代码。
-
-构建没有推进时先看 `docker compose ps` 与 `docker compose logs --tail=80 builder`。手动触发调度使用 `docker compose exec --user www-data admin php artisan blog:tick`，避免让 root 创建调度器无法写入的锁文件。监测磁盘余量，静态历史版本还会占用空间，大量视频尤其需要留意。
+1. 构建没有推进时先看 `docker compose ps` 与 `docker compose logs --tail=80 builder`。在私有终端排查，分享前脱敏。手动触发调度：`docker compose exec --user www-data admin php artisan blog:tick`。
+2. 普通构建失败保留原静态站；撤回、删除或转为私密时，源站优先暂停静态访问。核对原件、磁盘和发布中心后重新发布，勿手动删除撤回标记。
+3. 默认保留当前和最近四个其他成功版本。每小时检查是否需要清理，锁定、排队目标和旧格式不自动删除。过期版本至少隔离 24 小时，复查引用后再清理。媒体统计不含旧格式目录、私有原件、数据库、HTML、备份与镜像。
+4. 静态回滚只允许未隔离、校验通过、公开范围仍匹配的已上线版本。回滚授权有效期 15 分钟。锁定不绕过隐私校验；回滚不会还原数据库，下一次发布仍以当前后台内容为准。

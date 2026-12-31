@@ -26,9 +26,11 @@ bash ops/blogctl.sh token
 
 Use the one-time token printed in your private terminal at [localhost:8080/setup](http://localhost:8080/setup). Set your site URL, time zone and first administrator. There is no default password. The first static build starts after setup. Open [the dashboard](http://localhost:8080/admin) to track it.
 
-The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. The demo runs on Linux amd64 with SQLite. [CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) tests clean installs and the first static publication with SQLite and MariaDB on native Linux amd64 and ARM64 runners. These are source builds, not prebuilt images or database migrations.
+The default configuration binds to loopback and uses SQLite. For public hosting, configure the public HTTPS origin and secure cookies before setup. See the [operations guide](docs/operations.md) for proxy settings, optional MariaDB configuration and backups. The demo runs on Linux amd64 with SQLite. [CI](https://github.com/Googolwork/googol-blog/actions/workflows/ci.yml) tests clean installs and the first static publication with SQLite and MariaDB on native Linux amd64 and ARM64 runners. This source workflow is separate from the [image, upgrade and browser tests](.github/workflows/candidate.yml).
 
 ## Publishing
+
+During a withdrawal or privacy change, the static origin temporarily returns 503 until the replacement is authorized. Check CDN caches and shared references separately. A static rollback is not a database restore.
 
 | [Interactive projects](https://googol.work/projects/) | Editorial dashboard |
 | :--- | :--- |

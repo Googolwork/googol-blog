@@ -99,7 +99,7 @@ checksums() {
     if [[ $engine == mariadb ]]; then names+=(database.sql.gz); fi
     (cd -- "$1" && sha256sum -- "${names[@]}")
 }
-verify() {
+verify_payload() {
     local dir=$1
     [[ -d $dir && ! -L $dir && -f $dir/SHA256SUMS ]] || fail 'Incomplete backup'
     [[ $(<"$dir/format") == googol-blog-1 && $(<"$dir/driver") == "$engine" ]] || fail 'Wrong format or database'
@@ -109,6 +109,11 @@ verify() {
     [[ $actual == "$(<"$dir/SHA256SUMS")" ]] || fail 'Backup checksum mismatch'
     tar -tzf "$dir/storage.tgz" >/dev/null
     if [[ $engine == mariadb ]]; then gzip -t "$dir/database.sql.gz"; fi
+}
+verify() {
+    [[ -f $1/COMPLETE && ! -L $1/COMPLETE &&
+        $(<"$1/COMPLETE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail 'Incomplete backup'
+    verify_payload "$1"
 }
 backup() {
     local out=$1
@@ -135,7 +140,7 @@ backup() {
     once sh -ec 'cd storage; test -s app/app-key; test ! -L app/app-key; test -d app/private/media; test -z "$(find app/private/media ! -type f ! -type d -print -quit)"'
     once tar -czf - -C storage "${files[@]}" >"$out/storage.tgz"
     checksums "$out" >"$out/SHA256SUMS"
-    verify "$out"
+    verify_payload "$out"
     date -u '+%FT%TZ' >"$out/COMPLETE"
     once php -r 'file_put_contents("storage/app/last-backup",gmdate("c").PHP_EOL);'
     printf 'Verified %s backup: %s\n' "$engine" "$out"
@@ -177,7 +182,6 @@ restore() {
     local dir=$1 mode=${2:-restore}
     [[ -n ${COMPOSE_PROJECT_NAME:-} && $project == "$COMPOSE_PROJECT_NAME" ]] || fail 'Set COMPOSE_PROJECT_NAME to a NEW project'
     verify "$dir"
-    [[ -f $dir/COMPLETE ]] || fail 'Incomplete backup'
     fresh_target
     once sh -ec 'cd storage; test ! -e app/app-key; test ! -e database.sqlite; test ! -e app/private/media'
     once tar --no-same-owner --no-same-permissions -xzf - -C storage <"$dir/storage.tgz"

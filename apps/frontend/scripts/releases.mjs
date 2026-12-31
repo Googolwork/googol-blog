@@ -26,6 +26,18 @@ async function json(file) {
   return raw === null ? null : JSON.parse(raw);
 }
 
+// A damaged history record must never be activated or automatically removed.
+// Keep live authorization and queued requests strict, including parse failures.
+async function historyJson(file) {
+  if (!(await lstat(file).catch(absent))?.isFile()) return null;
+  try {
+    return await json(file);
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 export async function activeId(releases) {
   const link = await readlink(path.join(releases, "current")).catch(absent);
   if (link === null) return null;
@@ -77,12 +89,16 @@ async function manifest(root, id) {
   if (!safeId.test(id)) return null;
   const dir = path.join(root, id);
   if (!(await lstat(dir).catch(absent))?.isDirectory()) return null;
-  const info = await json(path.join(dir, "release.json"));
+  const info = await historyJson(path.join(dir, "release.json"));
   if (!info || info.version !== 2 || info.id !== id || !safeId.test(info.scope) ||
-      !Array.isArray(info.files) || !Number.isFinite(Date.parse(info.created_at))) return null;
+      !safeId.test(info.generation) || !Array.isArray(info.files) || !Number.isFinite(Date.parse(info.created_at))) return null;
+  if (!Array.isArray(info.contents) || info.contents.some(item => typeof item?.slug !== "string" ||
+      typeof item.kind !== "string" || (item.media !== undefined && !Array.isArray(item.media))) ||
+      (info.artwork !== undefined && !Array.isArray(info.artwork))) return null;
   for (const file of info.files) {
-    if (!objectKey.test(file.key) || !publicFile.test(file.name) || !Number.isSafeInteger(file.bytes) ||
-        file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error("Invalid release media manifest");
+    if (!file || typeof file.key !== "string" || !objectKey.test(file.key) ||
+        typeof file.name !== "string" || !publicFile.test(file.name) || !Number.isSafeInteger(file.bytes) ||
+        file.bytes <= 0 || !/^[a-f0-9]{64}$/.test(file.sha256)) return null;
   }
   return info;
 }
@@ -166,14 +182,14 @@ async function inventory(exchange, releases, now) {
       if (!record) { legacy++; continue; }
       const dir = path.join(root, id);
       const pinned = Boolean(await lstat(path.join(dir, ".pin")).catch(absent));
-      const marker = retired ? await json(path.join(dir, ".retired.json")) : null;
+      const marker = retired ? await historyJson(path.join(dir, ".retired.json")) : null;
       const isCurrent = id === current;
       const activated = isCurrent || !!(await lstat(path.join(dir, ".activated")).catch(absent))?.isFile();
       const compatible = record.scope === state?.scope;
       entries.push({
         id, record, pinned, activated, retired, current: isCurrent, protected: isCurrent || pinned || protectedIds.has(id),
         eligible: activated && compatible && !retired && !isCurrent,
-        expired: retired && Number.isSafeInteger(marker?.time) && marker.time <= now - day,
+        expired: retired && Number.isSafeInteger(marker?.time) && marker.time > 0 && marker.time <= now - day,
         created_at: record.created_at, location: dir,
       });
     }

@@ -253,6 +253,28 @@ test("an interrupted or incomplete staging directory is not a rollback target", 
   assert.equal(await activeId(releases),current.release_id);
 });
 
+test("damaged historical metadata is archived without blocking a fresh publication", async t => {
+  const { exchange,releases,request } = await fixture(t);
+  const first = (await request()).release_id;
+  const broken = path.join(releases,first,"release.json");
+  await writeFile(broken,'{"version":2,');
+  const inspect = options => reviewReleases(exchange,releases,options);
+  assert.equal((await inspect()).legacy,1);
+  await assert.rejects(inspect({action:"prune"}),/current verified release/);
+  const next = await request();
+  assert.equal(next.status,"published",next.message);
+  assert.equal((await request({operation:"rollback",target:first})).status,"failed");
+  assert.equal(await activeId(releases),next.release_id);
+  const bad = JSON.parse(await readFile(path.join(releases,next.release_id,"release.json"),"utf8"));
+  await writeFile(broken,JSON.stringify({...bad,id:first,files:[null]}));
+  assert.equal((await inspect({action:"prune"})).legacy,1);
+  assert.ok((await stat(broken)).isFile());
+  await writeFile(path.join(exchange,"policy.json"),"{");
+  await assert.rejects(inspect(),SyntaxError);
+  assert.equal((await request()).status,"failed");
+  assert.equal(await activeId(releases),next.release_id);
+});
+
 test("missing media and ENOSPC keep the last working pointer", async t => {
   const { releases, request } = await fixture(t);
   const first = await request();

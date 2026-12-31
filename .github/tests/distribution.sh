@@ -40,7 +40,13 @@ must_fail() {
 config "$base" "$id-fresh" 18087
 docker compose config --quiet
 if docker compose config | grep -q '^    build:'; then exit 2; fi
-bash ops/blogctl.sh install
+# The hosted runner has compilers. Expose only the Linux host tools in the
+# published instructions, even when PHP, Git or Node is installed elsewhere.
+mkdir "$RUNNER_TEMP/host-tools"
+for binary in bash docker gzip tar sha256sum flock realpath awk dirname tr sed cut id mkdir chmod grep sort df uname; do
+    ln -s "$(type -P "$binary")" "$RUNNER_TEMP/host-tools/$binary"
+done
+PATH="$RUNNER_TEMP/host-tools" bash ops/blogctl.sh install
 token=$(bash ops/blogctl.sh token)
 [[ $token =~ ^[a-f0-9]{48}$ ]]
 if docker compose logs admin | grep -Fq "$token"; then exit 3; fi
@@ -94,6 +100,7 @@ docker compose exec -T --user www-data admin php artisan blog:tick
 [[ $(curl -sSo /dev/null -w '%{http_code}' http://127.0.0.1:18089/posts/fixture-0/) == 404 ]]
 [[ $(curl -sSo /dev/null -w '%{http_code}' http://127.0.0.1:18089/media/exclusive.png) == 404 ]]
 elapsed=$((SECONDS-start))
+echo "Verified upgrade + checks ($DB_VARIANT): $elapsed seconds"
 printf '### %s / %s\n\nAnonymous images, fresh setup, 100 existing entries, abort and retry, closed wizard, identity, media, privacy and re-publication verified in %ss (second upgrade + verification).\n' \
     "$(dpkg --print-architecture)" "$DB_VARIANT" "$elapsed" >> "$GITHUB_STEP_SUMMARY"
 docker compose down

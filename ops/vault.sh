@@ -34,9 +34,10 @@ candidates() {
 }
 latest() {
     local archives=("$vault"/daily-????????T??????Z-????????.age)
-    local archive=${archives[-1]}
+    local archive=${archives[-1]} elapsed
     valid "$archive" || fail 'No verified daily archive'
-    (( $(date +%s) - $(stat -c %Y "$archive") < 86400 )) || fail 'Daily backup older than 24 hours'
+    elapsed=$(( $(date +%s) - $(stat -c %Y "$archive") ))
+    (( elapsed >= 0 && elapsed < 86400 )) || fail 'Daily backup older than 24 hours or dated in the future'
 }
 case $mode in
     daily|upgrade)

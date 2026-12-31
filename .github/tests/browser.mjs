@@ -60,6 +60,7 @@ async function transfer(page, shots) {
   });
   await page.getByText("检查并预览",{exact:true}).first().click();
   await page.getByText(/7 个地址冲突/).first().waitFor();
+  await shot(page,shots,"conflicts");
   await page.getByText("取消预览",{exact:true}).first().click();
   await page.getByText("预览示例",{exact:true}).or(page.getByText("撤销示例",{exact:true})).first().waitFor();
   await go(page,"/admin/maintenance");
@@ -231,7 +232,30 @@ async function publicationProof(page,browser,baseURL,shots) {
   await verify(false);
   await go(page,"/admin/publishing");
   await shot(page,shots,"release-history");
+  await page.setViewportSize({width:390,height:844});
+  await shot(page,shots,"release-mobile");
+  await page.setViewportSize({width:1440,height:980});
   console.log("Withdrawal verified: anonymous article, RSS, sitemap and Pagefind before and after");
+}
+async function checkUndo(page,shots) {
+  const edited="留下一行海风";
+  await go(page,"/admin/articles");
+  const target=page.locator("tr").filter({hasText:"一行里，放多少个字才舒服？"});
+  await target.getByText("编辑",{exact:true}).first().click();
+  await modal(page).locator('input[id$=".title"]').first().fill(edited);
+  await save(page,edited);
+  await go(page,"/admin/transfers");
+  const undo=page.locator('form[action$="/undo"]');
+  await undo.locator('input[name="confirm"]').check();
+  await undo.locator('button[type="submit"]').click();
+  await page.getByText(/已移除 6 条示例，保留 1 条已修改内容/).first().waitFor();
+  await shot(page,shots,"sample-undo");
+  await published(page,"/posts/a-readable-measure/");
+  const response = await page.request.get("/posts/a-readable-measure/");
+  assert((await response.text()).includes(edited));
+  assert.equal((await page.request.get("/gallery/between-tides/")).status(),404);
+  assert.equal((await page.request.get("/gallery/light-test/")).status(),200);
+  console.log("Sample removal verified: 6 removed, 1 edited row and independent uploads preserved");
 }
 async function checkPublic({page,browser,baseURL,shots,order}) {
   await videoUpload(page,shots);
@@ -311,6 +335,7 @@ async function checkPublic({page,browser,baseURL,shots,order}) {
   assert(hits.some(url=>url.includes("/posts/a-readable-measure")));
   console.log("Rendered Markdown and real Pagefind index passed");
   await publicationProof(page,browser,baseURL,shots);
+  await checkUndo(page,shots);
 }
 
 if (process.env.GITHUB_ACTIONS==="true" && process.env.BLOG_BROWSER_TEST==="1") {

@@ -1,6 +1,6 @@
 # GOOGOL Blog · 候选版安装
 
-仅用于新建测试站。请使用 GitHub Releases 附带的 `googol-blog-<版本>.tar.gz` 与 `SHA256SUMS`，不要选 GitHub 自动生成的 Source code。支持单机 Linux x86_64 / aarch64、Docker Engine 与 Compose 插件 2.24 以上，需 Bash、GNU coreutils、tar、gzip、flock。无需 PHP、Node、Git 或 GitHub 账号。
+仅用于新建测试站。请使用 GitHub Releases 附带的 `googol-blog-<版本>.tar.gz` 与 `SHA256SUMS`，不要选 GitHub 自动生成的 Source code。支持单机 Linux x86_64 / aarch64、Docker Engine 与 Compose 插件 2.24 以上，需 Bash、GNU coreutils、tar、gzip、flock、awk、sed 和 grep。无需 PHP、Node、Git 或 GitHub 账号。
 
 ## 新建站点
 
@@ -31,5 +31,5 @@ bash ops/blogctl.sh token
 - 检查配置：`bash ops/blogctl.sh check`。查看服务：`docker compose ps`。已有站点不要反复运行 install；曾中途退出先核对项目名、数据卷与日志。停机重启用 `docker compose stop` 和 `docker compose start`，勿用 `down -v`。
 - 权限问题：在有本机 Docker 权限的可信管理员终端运行。不要随意给 Web 进程挂载 Docker 接口。
 - 拿不到镜像：确认主机能访问 ghcr.io 和 Docker Hub，勿替换为 latest 或来路不明的镜像。保存本版安装包、.env 和经过验证的私有备份。
-- [内容包](docs/content.md) · [备份与恢复](docs/recovery.md) · [升级与退回](docs/upgrade.md) · [试用记录](docs/trial.md)
+- [内容包](content.md) · [备份与恢复](recovery.md) · [升级与退回](upgrade.md) · [试用记录](trial.md)
 - [项目仓库](https://github.com/Googolwork/googol-blog) · [发行页面](https://github.com/Googolwork/googol-blog/releases) · hello@googol.work

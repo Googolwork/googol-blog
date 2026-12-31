@@ -2,6 +2,8 @@
 set -Eeuo pipefail
 [[ $GITHUB_ACTIONS == true && $COMPOSE_PROJECT_NAME == googol-ci-* ]]
 repo=$GITHUB_WORKSPACE
+# Constrain only the builder. This is not a 2 GiB whole-host certification.
+docker update --cpus 2 --memory 2g --memory-swap 2g "$(docker compose ps -q builder)"
 docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e EXPECTED_DATABASE=sqlite admin php < "$repo/.github/tests/first-run.php"
 docker compose cp "$RUNNER_TEMP/sample-120.mp4" admin:/var/www/html/storage/app/private/media/fixed.mp4
 docker compose exec -T admin chown www-data:www-data storage/app/private/media/fixed.mp4
@@ -35,3 +37,12 @@ docker compose exec -T builder node -e '
   assert.notEqual(file.ino,fs.statSync("/data/app/private/media/fixed.mp4").ino);
 '
 echo '20 full static builds; one 120 MiB public object plus 20 hard links.' >> "$GITHUB_STEP_SUMMARY"
+docker compose exec -T builder node -e '
+  const fs = require("fs"), assert = require("assert/strict");
+  const read = key => fs.readFileSync("/sys/fs/cgroup/memory."+key,"utf8").trim();
+  const cap = Number(read("max")), peak = Number(read("peak"));
+  assert.equal(cap, 2147483648);
+  assert(peak > 0);
+  assert.match(read("events"),/^oom_kill 0$/m);
+  console.log("Builder only: 2 CPUs, "+cap+" byte cap, "+peak+" peak bytes, no OOM kill");
+' | tee -a "$GITHUB_STEP_SUMMARY"

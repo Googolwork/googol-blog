@@ -30,11 +30,21 @@ end
 %w[VERSION .env.example LICENSE SECURITY.md CHANGELOG.md THIRD_PARTY_NOTICES.md].each { |f| FileUtils.cp(f, bundle) }
 Dir.mkdir(File.join(bundle, "ops"))
 %w[blogctl.sh vault.sh upgrade.sh distribution.sh inventory.php].each { |f| FileUtils.cp("ops/" + f, File.join(bundle, "ops")) }
-FileUtils.cp("docs/install.md", File.join(bundle, "README.md"))
+File.write(File.join(bundle, "README.md"), File.read("docs/install.md").gsub(/\]\(([a-z-]+\.md)\)/, '](docs/\1)'))
 Dir.mkdir(File.join(bundle, "docs"))
 %w[recovery.md upgrade.md trial.md content.md compatibility.md].each { |f| FileUtils.cp("docs/" + f, File.join(bundle, "docs")) }
+recovery = File.join(bundle, "docs/recovery.md")
+File.write(recovery, File.read(recovery).gsub("](../.github/", "](https://github.com/Googolwork/googol-blog/blob/#{revision}/.github/"))
 FileUtils.cp_r("docs/licenses", File.join(bundle, "docs"))
 FileUtils.cp("apps/frontend/LICENSE", File.join(bundle, "docs/licenses/astro-paper.txt"))
+# Check links from the extracted package, where repository-only paths do not exist.
+Dir.glob(File.join(bundle, "**/*.md")).each do |path|
+  File.read(path).scan(/\]\(([^)\s]+)\)/).flatten.each do |url|
+    next if url.start_with?("https://", "http://", "mailto:", "#")
+    local = File.expand_path(url.split("#").first, File.dirname(path))
+    abort "Invalid package link in #{path}: #{url}" unless local.start_with?(bundle + "/") && File.file?(local)
+  end
+end
 composer = JSON.parse(File.read("apps/admin/composer.lock"))
 node = JSON.parse(File.read("apps/frontend/package-lock.json")).fetch("packages")
 dependencies = {

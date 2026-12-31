@@ -7,17 +7,18 @@ export TEST_PASSWORD
 TEST_PASSWORD=$(openssl rand -hex 24)
 export LARGE_FIXTURE=${LARGE_FIXTURE:-0}
 scratch=$(mktemp -d)
+fixture_php=${GITHUB_WORKSPACE:-$PWD}/.github/tests/recovery.php
 ctl() { bash ops/blogctl.sh "$@"; }
 exercise() {
     docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e TEST_PASSWORD \
-        -e LARGE_FIXTURE -e EXPECTED_DIGEST -e RECOVERY_MODE="$1" admin php <.github/tests/recovery.php
+        -e LARGE_FIXTURE -e EXPECTED_DIGEST -e RECOVERY_MODE="$1" admin php <"$fixture_php"
 }
 reject() {
     if ctl "$@"; then echo 'Expected operation to be rejected'; exit 1; fi
 }
 # These project names only exist on the disposable runner.
 trap 'COMPOSE_PROJECT_NAME=$target docker compose down' EXIT
-if [[ $LARGE_FIXTURE == 1 && $COMPOSE_FILE == compose.yaml ]]; then
+if [[ $LARGE_FIXTURE == 1 && $COMPOSE_FILE == compose.yaml && ${FROM_IMAGES:-0} != 1 ]]; then
     age-keygen -o "$scratch/identity" 2>/dev/null
     age-keygen -y "$scratch/identity" >"$scratch/recipient"
     mkdir "$scratch/vault" "$scratch/check"
@@ -42,6 +43,11 @@ EXPECTED_DIGEST=$(exercise digest)
 ctl backup "$scratch/valid"
 ctl verify "$scratch/valid"
 reject restore "$scratch/valid"
+cp -al "$scratch/valid" "$scratch/unfinished"
+unlink "$scratch/unfinished/COMPLETE"
+reject verify "$scratch/unfinished"
+printf 'partial\n' > "$scratch/unfinished/COMPLETE"
+reject verify "$scratch/unfinished"
 cp -al "$scratch/valid" "$scratch/broken"
 unlink "$scratch/broken/storage.tgz"
 truncate -s 10 "$scratch/broken/storage.tgz"

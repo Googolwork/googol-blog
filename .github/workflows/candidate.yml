@@ -188,6 +188,48 @@ jobs:
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
           bash .github/tests/distribution.sh
 
+  recovery:
+    needs: bundle
+    name: Packaged recovery 1 GiB / ${{ matrix.db }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, mariadb]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: googol-blog-linux
+          path: ${{ runner.temp }}/bundle
+      - name: Exercise the pinned images with large private originals on an independent volume
+        env:
+          DB_VARIANT: ${{ matrix.db }}
+          APP_URL: http://localhost:18087
+          APP_PORT: '18087'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c SHA256SUMS
+          mkdir "$RUNNER_TEMP/test"
+          tar -xzf googol-blog-*.tar.gz --strip-components=1 -C "$RUNNER_TEMP/test"
+          cd "$RUNNER_TEMP/test"
+          export DOCKER_CONFIG="$RUNNER_TEMP/anonymous"
+          mkdir "$DOCKER_CONFIG"
+          export COMPOSE_PROJECT_NAME="googol-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$DB_VARIANT" COMPOSE_FILE=compose.yaml
+          if [[ $DB_VARIANT == mariadb ]]; then
+            export COMPOSE_FILE=compose.yaml:compose.mariadb.yaml DB_PASSWORD DB_ROOT_PASSWORD
+            DB_PASSWORD=$(openssl rand -hex 24)
+            DB_ROOT_PASSWORD=$(openssl rand -hex 24)
+          fi
+          trap 'docker compose down' EXIT
+          bash ops/blogctl.sh install
+          docker compose exec -T --user www-data -e GOOGOL_INSTALL_TEST=1 -e EXPECTED_DATABASE="$DB_VARIANT" admin php < "$GITHUB_WORKSPACE/.github/tests/first-run.php"
+          FROM_IMAGES=1 LARGE_FIXTURE=1 bash "$GITHUB_WORKSPACE/.github/tests/recovery.sh"
+
   acceptance:
     needs: bundle
     name: Media ${{ matrix.suite }}
@@ -217,6 +259,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-noto-cjk
           if [[ $SUITE == chrome ]]; then
+            sudo apt-get install -y -qq --no-install-recommends asciinema
             google-chrome --version
             npm install --prefix .runtime/check --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
           fi
@@ -230,6 +273,7 @@ jobs:
           retention-days: 30
           path: |
             ${{ runner.temp }}/evidence.tsv
+            ${{ runner.temp }}/install.cast
             ${{ runner.temp }}/shots/*.png
 
   portability:
